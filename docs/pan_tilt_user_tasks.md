@@ -61,7 +61,9 @@ Follow the wiring table in firmware/pico/README.md. Rules:
 
 ## 6. ESP32-CAM stream check (about 20 min)
 
-1. Flash the standard CameraWebServer example to the ESP32-CAM
+1. Flash the project's own sketch (firmware/esp32cam/, see its
+   README; it serves /capture for the host program, /stream for
+   viewing, and /status) to the ESP32-CAM
    (AI-Thinker board profile), with the home Wi-Fi credentials.
 2. Open the stream URL shown on the serial monitor in a PC browser and
    confirm a stable image for a few minutes.
