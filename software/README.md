@@ -24,7 +24,8 @@ cmake --build build
 ```
 
 Requirements: a C++17 compiler and CMake. OpenCV is optional: if CMake
-finds it, the vision module is built and the `--image` mode is enabled;
+finds it, the vision module is built and the `--image` and
+`--camera-url` modes are enabled;
 without OpenCV only the `--synthetic` dry run is available. The
 `--synthetic` path constructs its detections directly and never touches
 an image, so it works in the no-OpenCV build.
@@ -34,6 +35,19 @@ For real images (OpenCV build only):
 ```sh
 ./build/color_sort --image photo.jpg --calibration calib.txt
 ```
+
+To sort from one frame fetched over HTTP (e.g. the ESP32-CAM's
+`/capture` endpoint):
+
+```sh
+./build/color_sort --camera-url http://<camera-ip>/capture --calibration calib.txt
+```
+
+The URL must be `http://host[:port]/path` (no HTTPS, authentication,
+redirects, IPv6 literals or chunked responses). The server must close
+the connection after the response; the fetch fails after 10 s otherwise
+(name resolution is not covered by that limit). `--camera-url` and
+`--image` are mutually exclusive.
 
 Note: the calibration file format is the plain-text format written by
 `PlaneCalibration::save` in `core/calibration.cpp`, not JSON.
@@ -61,6 +75,6 @@ Note: the calibration file format is the plain-text format written by
 2. `app/arm_driver.*`: add a real driver implementing `ArmDriver`
    (Pico USB-serial relay or a bus servo adapter; the degrees-to-steps
    conversion can be reused), and switch `main.cpp` to use it.
-3. `app/main.cpp`: replace the frame source with the ESP32-CAM stream,
+3. `app/main.cpp`: check `--camera-url` against the real ESP32-CAM,
    and tune the HSV ranges, placement spots, and grasp heights to the
    real setup.
