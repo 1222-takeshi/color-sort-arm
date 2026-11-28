@@ -7,9 +7,12 @@
 //   color_sort --synthetic        synthetic detections + stub driver
 //   color_sort --image photo.jpg --calibration calib.txt
 //                                 (only when built with OpenCV)
+//   color_sort --camera-url http://<host>/capture --calibration calib.txt
+//                                 one frame over HTTP (OpenCV only)
 //
 // For real operation, replace:
-//   - Frame acquisition: use the ESP32-CAM stream.
+//   - Frame acquisition: --camera-url fetches one ESP32-CAM frame per
+//     run; continuous capture is not implemented.
 //   - Driver: a real ArmDriver implementation (to be added when the
 //     hardware arrives).
 #include <array>
@@ -29,6 +32,20 @@
 #include "vision/detection.h"
 
 #ifdef COLOR_SORT_WITH_OPENCV
+#include <fcntl.h>
+#include <netdb.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/types.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <chrono>
+#include <stdexcept>
+
+#include <opencv2/imgcodecs.hpp>
+
 #include "vision/color_detector.h"
 #endif
 
@@ -146,10 +163,232 @@ buildSyntheticScene() {
   return {detections, calib};
 }
 
+#ifdef COLOR_SORT_WITH_OPENCV
+// --- One-shot HTTP fetch for --camera-url -----------------------------
+constexpr int kHttpTimeoutMs = 10000;  // limit for connect + transfer
+constexpr std::size_t kHttpMaxBytes = 16 * 1024 * 1024;
+
+using Deadline = std::chrono::steady_clock::time_point;
+
+// Closes the socket on every exit path.
+struct Socket {
+  int fd = -1;
+  ~Socket() {
+    if (fd >= 0) ::close(fd);
+  }
+};
+
+// Wait until fd is ready for the given poll events. Returns false, with
+// errno set, on timeout or failure.
+bool waitFor(int fd, short events, Deadline deadline) {
+  for (;;) {
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+                          deadline - std::chrono::steady_clock::now())
+                          .count();
+    pollfd p{fd, events, 0};
+    const int n = left > 0 ? ::poll(&p, 1, static_cast<int>(left)) : 0;
+    if (n > 0) return true;
+    if (n == 0) {
+      errno = ETIMEDOUT;
+      return false;
+    }
+    if (errno != EINTR) return false;
+  }
+}
+
+// Open a TCP connection to host:port, trying each resolved address.
+// The socket is left non-blocking.
+void connectTo(Socket& sock, const std::string& host, const std::string& port,
+               Deadline deadline) {
+  addrinfo hints{};
+  hints.ai_family = AF_UNSPEC;
+  hints.ai_socktype = SOCK_STREAM;
+  addrinfo* list = nullptr;
+  const int rc = ::getaddrinfo(host.c_str(), port.c_str(), &hints, &list);
+  if (rc != 0) {
+    throw std::runtime_error("resolve " + host + ": " + ::gai_strerror(rc));
+  }
+  const std::unique_ptr<addrinfo, void (*)(addrinfo*)> guard(list,
+                                                             ::freeaddrinfo);
+  int error = 0;
+  for (const addrinfo* ai = list; ai != nullptr; ai = ai->ai_next) {
+    if (sock.fd >= 0) ::close(sock.fd);
+    sock.fd = ::socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+    if (sock.fd < 0 || ::fcntl(sock.fd, F_SETFL, O_NONBLOCK) != 0) {
+      error = errno;
+      continue;
+    }
+    if (::connect(sock.fd, ai->ai_addr, ai->ai_addrlen) == 0) return;
+    if (errno != EINPROGRESS || !waitFor(sock.fd, POLLOUT, deadline)) {
+      error = errno;
+      continue;
+    }
+    socklen_t len = sizeof(error);
+    if (::getsockopt(sock.fd, SOL_SOCKET, SO_ERROR, &error, &len) != 0) {
+      error = errno;
+    }
+    if (error == 0) return;
+  }
+  throw std::runtime_error("connect " + host + ":" + port + ": " +
+                           std::strerror(error));
+}
+
+// GET http://host[:port]/path and return the response body. When the
+// server sends a Content-Length, the body is complete once that many
+// bytes have arrived (the connection may stay open) and a shorter
+// body at EOF is an error; without one, the body runs to EOF. Throws
+// std::runtime_error on any failure.
+std::string httpGet(const std::string& url) {
+  const std::string scheme = "http://";
+  const bool has_blank = std::any_of(url.begin(), url.end(), [](char c) {
+    return static_cast<unsigned char>(c) <= ' ' || c == '\x7f';
+  });
+  if (url.compare(0, scheme.size(), scheme) != 0 || has_blank) {
+    throw std::runtime_error("invalid URL (need http://host[:port]/path): " +
+                             url);
+  }
+  const std::string rest =
+      url.substr(scheme.size(), url.find('#') - scheme.size());
+  const std::size_t slash = rest.find('/');
+  const std::string authority = rest.substr(0, slash);
+  const std::string path =
+      slash == std::string::npos ? "/" : rest.substr(slash);
+  const std::size_t colon = authority.find(':');
+  const std::string host = authority.substr(0, colon);
+  const std::string port =
+      colon == std::string::npos ? "80" : authority.substr(colon + 1);
+  const bool port_ok = !port.empty() && port.size() <= 5 &&
+                       port.find_first_not_of("0123456789") ==
+                           std::string::npos &&
+                       std::stoi(port) >= 1 && std::stoi(port) <= 65535;
+  if (host.empty() || host.find_first_of("@?[]") != std::string::npos ||
+      !port_ok) {
+    throw std::runtime_error("invalid URL (need http://host[:port]/path): " +
+                             url);
+  }
+
+  const Deadline deadline = std::chrono::steady_clock::now() +
+                            std::chrono::milliseconds(kHttpTimeoutMs);
+  Socket sock;
+  connectTo(sock, host, port, deadline);
+
+#ifdef MSG_NOSIGNAL
+  constexpr int kSendFlags = MSG_NOSIGNAL;  // no SIGPIPE if the peer left
+#else
+  constexpr int kSendFlags = 0;
+#endif
+  const std::string request = "GET " + path + " HTTP/1.1\r\nHost: " +
+                              authority + "\r\nConnection: close\r\n\r\n";
+  std::size_t sent = 0;
+  while (sent < request.size()) {
+    if (!waitFor(sock.fd, POLLOUT, deadline)) {
+      throw std::runtime_error(std::string("send: ") + std::strerror(errno));
+    }
+    const ssize_t n = ::send(sock.fd, request.data() + sent,
+                             request.size() - sent, kSendFlags);
+    if (n < 0) {
+      if (errno == EAGAIN || errno == EINTR) continue;
+      throw std::runtime_error(std::string("send: ") + std::strerror(errno));
+    }
+    sent += static_cast<std::size_t>(n);
+  }
+
+  std::string response;
+  char buf[4096];
+  long content_length = -1;  // parsed once the header block is complete
+  for (;;) {
+    if (!waitFor(sock.fd, POLLIN, deadline)) {
+      throw std::runtime_error(std::string("receive: ") +
+                               std::strerror(errno));
+    }
+    const ssize_t n = ::recv(sock.fd, buf, sizeof(buf), 0);
+    if (n == 0) break;  // EOF
+    if (n < 0) {
+      if (errno == EAGAIN || errno == EINTR) continue;
+      throw std::runtime_error(std::string("receive: ") +
+                               std::strerror(errno));
+    }
+    response.append(buf, static_cast<std::size_t>(n));
+    if (response.size() > kHttpMaxBytes) {
+      throw std::runtime_error("response too large from " + url);
+    }
+    // With a Content-Length, stop as soon as the body is complete:
+    // a server is not required to close the connection (the ESP32-CAM
+    // httpd may keep it alive).
+    const std::size_t he = response.find("\r\n\r\n");
+    if (he != std::string::npos) {
+      if (content_length < 0) {
+        std::string h = response.substr(0, he);
+        std::transform(h.begin(), h.end(), h.begin(), [](char c) {
+          return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a')
+                                      : c;
+        });
+        const std::size_t cp = h.find("\r\ncontent-length:");
+        if (cp != std::string::npos) {
+          content_length = std::strtol(h.c_str() + cp + 17, nullptr, 10);
+        } else {
+          content_length = -2;  // header seen, no Content-Length
+        }
+      }
+      if (content_length >= 0 &&
+          response.size() - (he + 4) >=
+              static_cast<std::size_t>(content_length)) {
+        break;
+      }
+    }
+  }
+
+  const std::size_t header_end = response.find("\r\n\r\n");
+  if (header_end == std::string::npos) {
+    throw std::runtime_error("incomplete HTTP response from " + url);
+  }
+  const std::string status = response.substr(0, response.find("\r\n"));
+  const std::size_t space = status.find(' ');
+  if (status.compare(0, 5, "HTTP/") != 0 || space == std::string::npos ||
+      status.compare(space + 1, 3, "200") != 0) {
+    throw std::runtime_error("HTTP request failed (" + status + "): " + url);
+  }
+  // Chunk framing would corrupt the JPEG and is not decoded here.
+  std::string headers = response.substr(0, header_end);
+  std::transform(headers.begin(), headers.end(), headers.begin(), [](char c) {
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+  });
+  if (headers.find("\r\ntransfer-encoding:") != std::string::npos) {
+    throw std::runtime_error("unsupported Transfer-Encoding from " + url);
+  }
+  std::string body = response.substr(header_end + 4);
+  if (content_length >= 0) {
+    if (body.size() < static_cast<std::size_t>(content_length)) {
+      throw std::runtime_error("truncated response body from " + url);
+    }
+    body.resize(static_cast<std::size_t>(content_length));
+  }
+  if (body.empty()) {
+    throw std::runtime_error("empty response body from " + url);
+  }
+  return body;
+}
+
+// Fetch one JPEG from the camera and decode it to a BGR frame.
+cv::Mat fetchFrame(const std::string& url) {
+  const std::string body = httpGet(url);
+  const std::vector<unsigned char> bytes(body.begin(), body.end());
+  const cv::Mat frame = cv::imdecode(bytes, cv::IMREAD_COLOR);
+  if (frame.empty()) {
+    throw std::runtime_error("could not decode image from " + url);
+  }
+  return frame;
+}
+#endif
+
 void printUsage(const char* argv0) {
   std::cerr << "usage: " << argv0 << " --synthetic [--port <device>]\n"
             << "       " << argv0
             << " --image <file> --calibration <file> [--port <device>]\n"
+            << "       " << argv0
+            << " --camera-url <url> --calibration <file> [--port <device>]\n"
+            << "  --camera-url fetches one JPEG from http://host[:port]/path;\n"
+            << "  it cannot be combined with --image.\n"
             << "  --port selects the real STS3215 driver on that serial\n"
             << "  device (Pico bridge or bus adapter); without it, the\n"
             << "  stub driver is used and nothing moves.\n";
@@ -160,6 +399,7 @@ void printUsage(const char* argv0) {
 int main(int argc, char** argv) {
   bool synthetic = false;
   std::string image_path;
+  std::string camera_url;
   std::string calibration_path;
   std::string port;
   for (int i = 1; i < argc; ++i) {
@@ -167,6 +407,8 @@ int main(int argc, char** argv) {
       synthetic = true;
     } else if (std::strcmp(argv[i], "--image") == 0 && i + 1 < argc) {
       image_path = argv[++i];
+    } else if (std::strcmp(argv[i], "--camera-url") == 0 && i + 1 < argc) {
+      camera_url = argv[++i];
     } else if (std::strcmp(argv[i], "--calibration") == 0 && i + 1 < argc) {
       calibration_path = argv[++i];
     } else if (std::strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
@@ -176,10 +418,11 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
-  // Exactly one of --synthetic / --image is required.
-  const bool valid = (synthetic && image_path.empty()) ||
-                     (!synthetic && !image_path.empty());
-  if (!valid) {
+  // Exactly one of --synthetic / --image / --camera-url is required.
+  const int sources = static_cast<int>(synthetic) +
+                      static_cast<int>(!image_path.empty()) +
+                      static_cast<int>(!camera_url.empty());
+  if (sources != 1) {
     printUsage(argv[0]);
     return 2;
   }
@@ -193,16 +436,19 @@ int main(int argc, char** argv) {
       calib = scene.second;
     } else {
       if (calibration_path.empty()) {
-        std::cerr << "--image requires --calibration\n";
+        std::cerr << (camera_url.empty() ? "--image" : "--camera-url")
+                  << " requires --calibration\n";
         return 2;
       }
 #ifdef COLOR_SORT_WITH_OPENCV
-      const cv::Mat frame = arm::loadImage(image_path);
+      const cv::Mat frame = camera_url.empty() ? arm::loadImage(image_path)
+                                               : fetchFrame(camera_url);
       detections = arm::detectColors(frame);
       calib = arm::PlaneCalibration::load(calibration_path);
 #else
-      std::cerr << "this build has no OpenCV support; --image is unavailable "
-                   "(use --synthetic)\n";
+      std::cerr << "this build has no OpenCV support; "
+                << (camera_url.empty() ? "--image" : "--camera-url")
+                << " is unavailable (use --synthetic)\n";
       return 1;
 #endif
     }

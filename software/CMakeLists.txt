@@ -21,7 +21,7 @@ if(OpenCV_FOUND)
   target_compile_options(arm_vision PRIVATE -Wall -Wextra)
   message(STATUS "OpenCV found: building vision module")
 else()
-  message(STATUS "OpenCV not found: vision module and --image mode disabled")
+  message(STATUS "OpenCV not found: vision module, --image and --camera-url disabled")
 endif()
 
 # STS3215 packet protocol (dependency-free).
