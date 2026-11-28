@@ -64,6 +64,27 @@ print it diagonally on the bed (the 150 x 150 diagonal is ~212 mm)
 or without a brim. Final orientation, time, and filament per part
 are filled in at slicing time (step 3).
 
+## Step 2.5: print order (print package)
+
+Print in this order once step 3 is green and printing is approved.
+Pocket-critical parts come first so a fit problem surfaces before
+the long prints are committed:
+
+1. Motor_holder_SO101_Base - the step-3 test print: check the servo
+   pocket against a real STS3215 before anything else.
+2. Motor_holder_SO101_Wrist - the second pocket variant, same check.
+3. Base_SO101 and WaveShare_Mounting_Plate_SO101 - the base stack;
+   check the bus adapter seats on the plate.
+4. Rotation_Pitch_SO101, Under_arm_SO101, Upper_arm_SO101 - the arm
+   chain. Upper_arm prints diagonally with no brim (see step 2).
+5. Wrist_Roll_Pitch_SO101, Wrist_Roll_Follower_SO101.
+6. Moving_Jaw_SO101 - the gripper jaw, last: it is the smallest part
+   and the quickest to reprint if its fit needs iteration.
+
+Print pocket-critical parts one at a time; the rest may be batched
+per bed where the slicer layout allows. Record actual time and
+filament per part in the step-2 table as printing proceeds.
+
 ## Step 3: pre-print readiness
 
 - [ ] Filament on hand covers the total estimate from step 2, plus
