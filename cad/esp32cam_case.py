@@ -4,19 +4,19 @@ Formal ESP32-CAM case generator (CadQuery) - DRAFT, parameters first.
 
 Two printable parts that drop into the pan-tilt holder v3 pocket
 (cad/pan_tilt.py): a front shell (lens aperture, LED window, side
-cable exit, top vents, PCB corner ledges) and a screw-on back cover
-(vents, PCB retaining ribs, two optional direct-mount bosses).
-Removing the back cover gives access to the microSD slot on the
-board's back side.
+cable notch, top and bottom vents, PCB corner ledges) and a screw-on
+back cover (vents, PCB corner clamping pads, optional direct-mount
+bosses). Removing the back cover gives access to the microSD slot on
+the board's back side.
 
 Frame: X = width as seen looking at the front of the case, Z = up,
 Y = depth from the FRONT face (Y = 0) to the back (Y = OUTER_D).
 The board measurements come from the owner's ruler photos of the
 stock unit (2026-11-28, see docs/esp32cam_case.md): the board in
 hand is 36 x 39 mm, NOT the 27 x 40.5 mm AI-Thinker nominal, so the
-case follows the measured board. Units are mm. Every part stays
-inside the Adventurer 3 build volume (150 x 150 x 150 mm); the
-generator prints a warning otherwise.
+case follows the measured board. Units are mm. STL exports are
+rotated into print orientation (front shell: front face down; back
+cover: outer face down); STEP exports keep the design frame.
 """
 import os
 
@@ -42,13 +42,14 @@ PCB_X = (OUTER_W - PCB_W) / 2.0   # board left edge, case coords: 5.0
 PCB_Y = (OUTER_H - PCB_H) / 2.0   # board bottom edge, case coords: 5.0
 LENS_X = PCB_X + 15.6   # lens center from the case left edge [measured]
 LENS_Z = PCB_Y + 7.9    # lens center from the case bottom edge [measured]
-LENS_APERTURE = 11.0    # the ~9.5 mm lens barrel protrudes through it
-LED_X = PCB_X + 4.0     # onboard white LED [approximate, from photos]
+LENS_APERTURE = 12.0    # the ~9.5 mm lens barrel protrudes through it
+LED_X = PCB_X + 5.0     # onboard white LED [approximate, from photos]
 LED_Z = PCB_Y + PCB_H - 3.5
 LED_WIN = 3.5
-CLEAR = 0.5             # board pocket clearance per side
+CLEAR = 0.8             # board pocket clearance per side (photo tol.)
 SCREW_INSET = 2.25      # corner screw axis from the outer faces
-BUILD_MAX = 140.0       # Adventurer 3 working limit incl. margin
+ENABLE_BOSSES = False   # optional direct-mount bosses on the back
+BUILD_MAX = 140.0       # Adventurer 3 working limit (150 max, margin)
 
 # Y planes (front face = 0): front wall inside 2.5, board front 6.5,
 # board back 8.1, shell back rim / cover inside 10.6, case back 12.6.
@@ -68,6 +69,15 @@ def cyl_y(r, y0, y1, x, z):
     return c.translate((x, y0, z))
 
 
+def corner_xz(size):
+    """(x, z) lower-left corners of the 4 board-corner features."""
+    x0 = PCB_X - CLEAR
+    z0 = PCB_Y - CLEAR
+    return [(x0, z0), (x0 + PCB_W + 2 * CLEAR - size, z0),
+            (x0, z0 + PCB_H + 2 * CLEAR - size),
+            (x0 + PCB_W + 2 * CLEAR - size, z0 + PCB_H + 2 * CLEAR - size)]
+
+
 # ---------------- Front shell -----------------------------------------
 def case_front():
     cx, cz = OUTER_W / 2.0, OUTER_H / 2.0
@@ -79,27 +89,31 @@ def case_front():
     # Corner ledges: hold the board's front face at its 4 corners
     # (corner areas are component-free on typical boards; verify at
     # the test fit).
-    for lx in (PCB_X - CLEAR, PCB_X + PCB_W + CLEAR - 2.5):
-        for lz in (PCB_Y - CLEAR, PCB_Y + PCB_H + CLEAR - 2.5):
-            p = p.union(box(2.5, Y_BOARD_FRONT - FRONT_WALL, 2.5,
-                            lx + 1.25, (FRONT_WALL + Y_BOARD_FRONT) / 2.0,
-                            lz + 1.25))
+    for lx, lz in corner_xz(3.0):
+        p = p.union(box(3.0, Y_BOARD_FRONT - FRONT_WALL, 3.0,
+                        lx + 1.5, (FRONT_WALL + Y_BOARD_FRONT) / 2.0,
+                        lz + 1.5))
     # Lens aperture and LED window through the front wall.
     p = p.cut(cyl_y(LENS_APERTURE / 2.0, -1.0, FRONT_WALL + 1.0,
                     LENS_X, LENS_Z))
     p = p.cut(cyl_y(LED_WIN / 2.0, -1.0, FRONT_WALL + 1.0, LED_X, LED_Z))
-    # Cable exit through the right wall (matches the current wiring).
-    p = p.cut(box(OUTER_W - (PCB_X + pw) + 2.0, 6.0, 4.0,
-                  OUTER_W - 1.0, (FRONT_WALL + Y_SHELL_BACK) / 2.0,
+    # Cable notch through the right wall, open at the back rim so a
+    # wired board drops in without threading connectors through a
+    # hole; the closed back cover retains the cable.
+    p = p.cut(box(6.5, SHELL_D - FRONT_WALL + 1.0, 4.0,
+                  43.75, (FRONT_WALL + SHELL_D + 1.0) / 2.0,
                   OUTER_H * 0.45))
-    # Top vents: 3 slots through the top wall, clear of the corners.
-    for vx in (12.0, 23.0, 34.0):
-        p = p.cut(box(10.0, 3.0, 3.0, vx, (FRONT_WALL + Y_SHELL_BACK) / 2.0,
-                      OUTER_H - 1.0))
+    # Vent slots through the top wall (exhaust) and the bottom wall
+    # (intake), clear of the corner posts.
+    for vx in (13.0, 23.0, 33.0):
+        p = p.cut(box(7.5, 3.0, 6.0, vx,
+                      (FRONT_WALL + Y_SHELL_BACK) / 2.0, OUTER_H - 2.25))
+        p = p.cut(box(7.5, 3.0, 6.0, vx,
+                      (FRONT_WALL + Y_SHELL_BACK) / 2.0, 2.25))
     # Corner screw pilots (M2 self-tap) from the back rim.
     for sx in (SCREW_INSET, OUTER_W - SCREW_INSET):
         for sz in (SCREW_INSET, OUTER_H - SCREW_INSET):
-            p = p.cut(cyl_y(0.9, Y_SHELL_BACK - 6.0, Y_SHELL_BACK + 1.0,
+            p = p.cut(cyl_y(0.85, Y_SHELL_BACK - 6.0, Y_SHELL_BACK + 1.0,
                             sx, sz))
     return p
 
@@ -109,17 +123,24 @@ def case_back():
     cx, cz = OUTER_W / 2.0, OUTER_H / 2.0
     p = box(OUTER_W, BACK_WALL, OUTER_H, cx, Y_SHELL_BACK + BACK_WALL / 2.0,
             cz)
-    # Retaining ribs on the inner face: tips stop 0.1 mm behind the
-    # board's back face, so the closed cover keeps the board in place.
-    for rz in (PCB_Y + 10.0, PCB_Y + PCB_H - 10.0):
-        p = p.union(box(20.0, BACK_CLEAR - 0.1, 2.0, cx,
-                        Y_BOARD_BACK + (BACK_CLEAR - 0.1) / 2.0 + 0.1, rz))
-    # Optional direct-mount bosses on the back face (M3 insert holes).
-    for bx in (cx - 12.0, cx + 12.0):
-        boss = cq.Workplane("XY").circle(4.5).extrude(2.0)
-        boss = boss.rotate((0, 0, 0), (1, 0, 0), -90)
-        p = p.union(boss.translate((bx, OUTER_D, 8.0)))
-        p = p.cut(cyl_y(1.6, Y_SHELL_BACK - 1.0, OUTER_D + 3.0, bx, 8.0))
+    # Corner clamping pads on the inner face, opposite the front
+    # ledges: tips stop 0.2 mm behind the board's back face. Pads sit
+    # at the board corners so they never press on back-side
+    # components (the microSD cage sits mid-board).
+    for lx, lz in corner_xz(3.0):
+        p = p.union(box(3.0, Y_SHELL_BACK - (Y_BOARD_BACK + 0.2), 3.0,
+                        lx + 1.5, (Y_BOARD_BACK + 0.2 + Y_SHELL_BACK) / 2.0,
+                        lz + 1.5))
+    # Optional direct-mount bosses on the back face: dia 10 x 5 mm
+    # with a dia 4.2 blind hole for an M3 heat-set insert. Off by
+    # default - with bosses the case no longer seats in the holder
+    # pocket at the designed depth.
+    if ENABLE_BOSSES:
+        for bx in (cx - 12.0, cx + 12.0):
+            boss = cq.Workplane("XY").circle(5.0).extrude(5.0)
+            boss = boss.rotate((0, 0, 0), (1, 0, 0), -90)
+            p = p.union(boss.translate((bx, OUTER_D, 8.0)))
+            p = p.cut(cyl_y(2.1, OUTER_D + 0.5, OUTER_D + 5.5, bx, 8.0))
     # Back vents: 4 horizontal slots through the plate.
     for vz in (19.0, 25.0, 31.0, 38.0):
         p = p.cut(box(24.0, BACK_WALL + 2.0, 2.0, cx,
@@ -146,6 +167,19 @@ if __name__ == "__main__":
         if max(dx, dy, dz) > BUILD_MAX:
             warn = "  <-- WARNING: exceeds Adventurer 3 working limit"
         cq.exporters.export(part, os.path.join(OUT, name + ".step"))
-        cq.exporters.export(part, os.path.join(OUT, name + ".stl"))
-        print(f"{name}: {dx:.1f} x {dy:.1f} x {dz:.1f} mm{warn}")
+        # STL in print orientation: front shell front-face down,
+        # back cover outer-face down (rotate about X, then lift so
+        # the lowest point sits at Z = 0).
+        if name == "20_case_front":
+            print_shape = shape.rotate((0, 0, 0), (1, 0, 0), 90)
+        else:
+            print_shape = shape.rotate((0, 0, 0), (1, 0, 0), -90)
+        pb = print_shape.BoundingBox()
+        print_shape = print_shape.translate((0, 0, -pb.zmin))
+        cq.exporters.export(cq.Workplane("XY").newObject([print_shape]),
+                            os.path.join(OUT, name + ".stl"))
+        pb = print_shape.BoundingBox()
+        print(f"{name}: design {dx:.1f} x {dy:.1f} x {dz:.1f} mm, "
+              f"print bbox {pb.xlen:.1f} x {pb.ylen:.1f} x "
+              f"{pb.zlen:.1f} mm{warn}")
     print("done ->", OUT)
