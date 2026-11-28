@@ -1,6 +1,6 @@
 # ESP32-CAM formal case: design (for #9)
 
-Status: design draft, ready for the owner's confirmation. Nothing is
+Status: design ready for the owner's print approval. Nothing is
 printed until the owner approves (printing is an approval step).
 Dimensioned drawing: docs/esp32cam_case_drawing.html.
 Generator: cad/esp32cam_case.py (CadQuery, parametric).
@@ -20,27 +20,38 @@ board and the existing pan-tilt holder.
 | Temporary case outer | 46 x 49 mm (+/-2) | the holder v3 pocket was sized to this |
 
 If a true AI-Thinker board (27 x 40.5) is ever fitted instead, this
-case will not fit it; that is accepted for this design.
+case will not fit it; that is accepted for this design. At print
+time, one caliper measurement of the actual board (1 minute) removes
+the remaining photo tolerance before the first test print.
 
 ## Design
 
 Two parts, outer 46 x 49 mm (drops into the holder v3 pocket),
 total depth 12.6 mm:
 
-- **Front shell** (10.6 mm deep): board pocket with 0.5 mm clearance
-  per side; four corner ledges hold the board's front face (corner
-  areas are component-free on typical boards - confirmed at the
-  test fit); lens aperture dia 11 mm (the ~9.5 mm barrel protrudes
-  through it, as it does from the temporary case); LED window
-  dia 3.5 mm at the onboard LED (position approximate); cable exit
-  slot 10 x 4 mm through the right wall, matching the current
-  wiring; 3 vent slots in the top wall; M2 pilot holes in the four
+- **Front shell** (10.6 mm deep): board pocket with 0.8 mm clearance
+  per side (absorbs the photo-measurement tolerance); four corner
+  ledges (3 x 3 mm) hold the board's front face - corner areas are
+  component-free on typical boards, confirmed at the test fit; lens
+  aperture dia 12 mm (the ~9.5 mm barrel protrudes through it; the
+  aperture plane sits 4.0-6.5 mm in front of the board's front
+  face); LED window dia 3.5 mm at the onboard LED (position
+  approximate); cable notch 4 mm high through the right wall, open
+  at the back rim so a wired board drops in without threading
+  connectors through a hole - the closed back cover retains the
+  cable; 3 vent slots through the top wall (exhaust) and 3 through
+  the bottom wall (intake); M2 pilot holes (dia 1.7) in the four
   corners.
-- **Back cover** (2 mm plate): 4 vent slots; two ribs whose tips
-  stop 0.1 mm behind the board's back face so the closed cover
-  keeps the board in place; 4 corner screw holes (M2); two optional
-  direct-mount bosses (dia 9, dia 3.2 holes for M3 heat-set
-  inserts) for mounting without the holder later.
+- **Back cover** (2 mm plate): 4 vent slots; four corner clamping
+  pads opposite the front ledges, tips 0.2 mm behind the board's
+  back face, so the closed cover keeps the board in place without
+  ever pressing on mid-board back-side components (the microSD cage
+  sits mid-board); 4 corner screw holes (M2); optional direct-mount
+  bosses behind the ENABLE_BOSSES flag (default off): dia 10 x 5 mm
+  with a dia 4.2 blind hole for an M3 heat-set insert. With bosses
+  enabled the case no longer seats in the holder at the designed
+  depth - enable them only for a holder-less mount.
+- Screws: M2 x 6 self-tap x4 (2 mm cover + 4 mm pilot engagement).
 - Depth stack (front to back): front wall 2.5 / front clear 4.0
   (camera FPC socket) / board 1.6 / back clear 2.5 (microSD side) /
   back plate 2.0.
@@ -48,27 +59,54 @@ total depth 12.6 mm:
   side slot was not designed because the board's back side has not
   been photographed; if that is wanted, a back-side photo is the
   input needed.
-- Field of view: the aperture (dia 11) sits ~2.5-6.5 mm in front of
-  the sensor plane area and the barrel protrudes through it, so
-  the case does not narrow the OV2640 field of view; the holder's
-  14 x 14 window stays aligned via the holder parameter update
-  that accompanies this design.
+- Cooling: bottom intake -> top exhaust chimney path plus the back
+  vents. For continuous streaming, PETG is recommended over PLA
+  (an ESP32-CAM under load can approach PLA's glass transition);
+  PLA is fine for intermittent use.
 
-## Generation verified (2026-11-28, CadQuery 2.8.0)
+## Generation verified (CadQuery 2.8.0, point probes)
 
-| Part | Bounding box [mm] | Feature probes |
+| Part | Design bbox [mm] | Print bbox [mm] |
 |---|---|---|
-| 20_case_front | 46.0 x 10.6 x 49.0 | aperture, pocket, ledges, cable slot, pilots all present |
-| 21_case_back | 46.0 x 6.4 x 49.0 (incl. ribs and bosses) | plate, ribs, boss holes, vents all present |
+| 20_case_front | 46.0 x 10.6 x 49.0 | 46.0 x 49.0 x 10.6 (front face down) |
+| 21_case_back | 46.0 x 4.3 x 49.0 (incl. pads) | 46.0 x 49.0 x 4.3 (outer face down) |
 
-Assembled depth is 12.6 mm (14.6 mm at the optional bosses).
+Probes confirm: lens aperture, LED window, pocket, corner ledges,
+top and bottom vents cut through, cable notch open through the
+wall and at the back rim, screw pilots, back vents, clamping pads
+present with the 0.2 mm tip gap, and no bosses in the default
+configuration. An earlier draft had blind top vents and a 0.5 mm
+membrane closing the cable slot; an independent design review
+caught both, the fixes above are probe-verified, and the probe set
+now covers those points explicitly.
+
+## Print package (ready for approval)
+
+Print order and checks, once printing is approved:
+
+1. Caliper the real board (width, height, thickness) - 1 minute.
+   If it differs from 36 x 39 x 1.6 by more than 0.5 mm, adjust
+   PCB_W / PCB_H / PCB_T in cad/esp32cam_case.py and regenerate
+   before printing anything.
+2. Print 20_case_front and the holder v3 (cad/pan_tilt.py) first;
+   test-fit the board in the shell and the case in the holder;
+   confirm the lens barrel protrudes through the aperture and the
+   LED window roughly aligns.
+3. Print 21_case_back; close the case with M2 x 6 screws x4;
+   confirm the pads hold the board without flexing it.
+4. Print the tilt arm v2 and pole segments; assemble the mount per
+   docs/pan_tilt_user_tasks.md.
+
+Material: PETG recommended (see Cooling), PLA acceptable.
+Model volumes (solid, before slicing): front shell 10.6 cm3,
+back cover 4.8 cm3.
 
 ## Open points for the owner's confirmation
 
 1. Back cover fixing: screws (current design, M2 self-tap x4) or a
    snap fit?
 2. Cable exit on the right side, as the current wiring - OK?
-3. Optional direct-mount bosses on the back - wanted, or drop them?
+3. Optional direct-mount bosses - wanted (ENABLE_BOSSES), or leave
+   off (default)?
 4. Board thickness (1.6 mm) and the corner-ledge assumption are
-   verified at the first test fit (print the front shell alone
-   first, as with the holder).
+   verified at the first test fit (print package step 2).
