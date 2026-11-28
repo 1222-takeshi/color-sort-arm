@@ -1,0 +1,45 @@
+# STS3215 bus emulator
+
+The Python 3 emulator models servo IDs 1–6 over a raw serial device. It
+handles PING, READ, WRITE, SYNC_READ, and SYNC_WRITE. Each servo starts
+with torque off and its goal and present position at 2048 steps. With
+torque on, the present position moves toward the goal at 600 steps/s.
+Instruction and reply logs are JSON Lines, with a request number linking
+each reply to its instruction.
+
+From the repository root, build and run the check with:
+
+```sh
+cmake -S software -B /tmp/color-sort-build
+cmake --build /tmp/color-sort-build
+python3 tools/bus_emulator/pty_check.py --bin /tmp/color-sort-build/color_sort
+```
+
+OpenCV is optional for this synthetic run. Arguments following `--`
+are passed through to `color_sort`. On Linux, opening a PTY master
+pathname allocates a fresh pair. The checker therefore gives
+`color_sort` the slave path of a second raw PTY and relays bytes between
+the two open masters. The emulator opens the first PTY's slave.
+
+To run the emulator separately on an existing serial device:
+
+```sh
+python3 tools/bus_emulator/sts3215_emulator.py --port /dev/pts/X --baud 1000000 --log bus.jsonl
+```
+
+Baud defaults to 1000000 and logging defaults to stdout.
+
+## Acceptance criteria (pre-registered 2026-11-29)
+
+- **C1** — `color_sort` exits 0 and prints `sorting complete`.
+- **C2** — Every servo ID from 1 through 6 receives a PING before the
+  first SYNC_WRITE.
+- **C3** — Exactly six WRITE instructions set TORQUE_ENABLE to 1, one
+  per servo, all before the first SYNC_WRITE, with no repeat afterwards.
+- **C4** — At least one SYNC_READ covering all six IDs receives six
+  corresponding status replies.
+- **C5** — Exactly six final WRITE instructions set TORQUE_ENABLE to 0
+  at disconnect, one per servo, after the last SYNC_WRITE.
+
+A PTY exercises the protocol and software sequence. Real 1 Mbaud timing
+and electrical behavior remain part of on-hardware acceptance #5/#6.
