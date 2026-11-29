@@ -31,9 +31,11 @@ Host PC --USB--> Bridge Pico       v
    only. The STS3215 bus is powered at the adapter; the pan/tilt
    servos are powered at the PCA9685 V+ terminal.
 3. Grounds: Pico <-> PCA9685 share GND (I2C reference). Bridge Pico
-   <-> bus adapter share the UART signal ground wire. Do not tie
-   the 7.4 V arm rail to the 5-6 V pan/tilt rail; the two servo
-   systems are electrically separate.
+   <-> bus adapter share the UART signal ground wire. The two
+   systems' POSITIVE rails are separate and must never be joined;
+   their grounds are common through the host PC's USB connections,
+   so a wiring fault can return current through the PC - one more
+   reason for the polarity checks below.
 
 ## Arm bus (STS3215 x6)
 
@@ -43,27 +45,35 @@ Host PC --USB--> Bridge Pico       v
 | Bench PSU - | Adapter power in - | |
 | Adapter bus port | Servo ID 1 (base) | 3-wire bus cable (GND / V+ / signal) |
 | Servo chain | ID 1 -> 2 -> 3 -> 4 -> 5 -> 6 | daisy-chain in joint order: base, shoulder, elbow, wrist pitch, wrist roll, gripper |
-| Bridge Pico GP0 (TX) | Adapter RX | crossover: TX goes to RX |
-| Bridge Pico GP1 (RX) | Adapter TX | crossover: RX goes to TX |
+| Bridge Pico GP0 (TX, pin 1) | Adapter RX | crossover: TX goes to RX |
+| Bridge Pico GP1 (RX, pin 2) | Adapter TX | crossover: RX goes to TX |
 | Bridge Pico GND | Adapter GND | signal reference |
 | Bridge Pico USB | Host PC | appears as a CDC serial device; the host program opens it with --port |
 
 Notes: keep the bus cable slack at each joint so full travel does
 not pull connectors; route along the links, not across joint axes.
 The adapter model and its pinout silkscreen are confirmed against
-the physical unit at #5 acceptance.
+the physical unit at #5 acceptance. One part of that check gates
+assembly phase A: **confirm the adapter's UART side is 3.3 V logic**
+(silkscreen / manual) before connecting GP1 - if the adapter is a
+5 V UART model, do not wire it directly to the Pico; resolve this
+first. Some adapters also have a USB/UART mode jumper; set it to
+UART. Diagnostic: the bridge Pico blinks its LED fast while it is
+dropping bytes - if that happens in operation, suspect baud rate,
+wiring, or a flooded host.
 
 ## Pan-tilt mount (Pico + PCA9685)
 
 | From | To | Detail |
 |---|---|---|
-| Pan-tilt Pico GP4 (SDA) | PCA9685 SDA | I2C0, 400 kHz |
-| Pan-tilt Pico GP5 (SCL) | PCA9685 SCL | address 0x40 |
+| Pan-tilt Pico GP4 (SDA, pin 6) | PCA9685 SDA | I2C0, 400 kHz |
+| Pan-tilt Pico GP5 (SCL, pin 7) | PCA9685 SCL | address 0x40 |
+| Pan-tilt Pico 3V3 (pin 36) | PCA9685 VCC | logic power for the PCA9685 - required, and it keeps the I2C lines at 3.3 V. Never power VCC from the 5-6 V servo rail |
 | Pan-tilt Pico GND | PCA9685 GND | shared ground (required) |
 | 5-6 V servo supply + | PCA9685 V+ | separate supply, never the Pico |
 | 5-6 V servo supply - | PCA9685 GND | |
-| PCA9685 channel 0 | Pan servo | signal / V+ / GND per servo lead |
-| PCA9685 channel 1 | Tilt servo | |
+| PCA9685 channel 0 | Pan servo | check the header silkscreen for the GND / V+ / signal column order before plugging in |
+| PCA9685 channel 1 | Tilt servo | servo leads: signal = yellow/orange/white, V+ = red, GND = brown/black |
 | Pan-tilt Pico USB | Host PC | power for the Pico + the pose command channel (firmware/pico) |
 
 Servo range planning: pan +/-85 deg, tilt -75..+35 deg, tilt home
@@ -74,17 +84,37 @@ live in firmware/pan_tilt (host-tested).
 
 | Item | Detail |
 |---|---|
-| Power | 5 V pin, from a regulated 5.0 V USB supply (adapter or power bank). Do not feed it from the 5-6 V servo rail unless that rail is set to exactly 5.0 V |
+| Power | 5 V and GND pins, from a regulated 5.0 V USB supply via a USB breakout or stripped cable. On the bench an ESP32-CAM-MB carrier board is fine, but the carrier does not fit the printed case - the final install lands bare leads on the 5 V / GND pins, routed through the case notch. Never feed it from the servo rail (servo current spikes brown out the camera) |
 | Data | Wi-Fi only: /capture for the host program, /stream for viewing (firmware/esp32cam) |
 | Cable exit | through the case's right-side notch (docs/esp32cam_case.md); leave a service loop so the tilt axis does not pull the cable at its limits |
 
 ## Pre-power checklist
 
-- [ ] PSU reads 7.40 V unloaded at the adapter input (multimeter).
-- [ ] No 12 V source connected anywhere in the arm chain.
-- [ ] Bus chain order and ID labels match docs/assembly.md phase A.
-- [ ] UART crossover verified (Pico TX -> adapter RX).
-- [ ] PCA9685 V+ fed from the 5-6 V supply, Pico not powering servos.
-- [ ] ESP32-CAM on its own regulated 5.0 V.
-- [ ] Then follow docs/power_check.md (voltage gates) before any
-      motion command.
+Applies before the FIRST power-on of every new configuration, not
+only at final assembly. Flash both Picos and the ESP32-CAM before
+assembly (firmware/bridge_pico, firmware/pico, firmware/esp32cam)
+and label the Picos BRIDGE and PAN-TILT - they are indistinguishable
+once plugged in; connect only one at a time while flashing.
+
+Supplies, checked standalone (everything else still unpowered):
+
+- [ ] Bench PSU reads 7.40 V unloaded at its own terminals,
+      polarity confirmed, current limit set (~1 A for bring-up).
+- [ ] 5-6 V servo supply: voltage and polarity confirmed.
+- [ ] ESP32-CAM supply: regulated 5.0 V, polarity confirmed.
+
+Wiring, all power off:
+
+- [ ] Bus chain order and ID labels match docs/assembly.md phase A,
+      and the adapter's UART side is confirmed 3.3 V (see above).
+- [ ] UART crossover both ways (Pico TX -> adapter RX, Pico RX ->
+      adapter TX) and signal GND connected.
+- [ ] PCA9685: SDA/SCL (GP4/GP5), VCC from Pico 3V3, GND shared,
+      V+ from the 5-6 V supply, servo leads in the silkscreened
+      column order.
+- [ ] ESP32-CAM on its own regulated 5.0 V (5 V + GND pair).
+- [ ] No 12 V source connected anywhere in the arm chain, and no
+      servo being hot-plugged onto a live rail.
+
+Then connect the supplies (arm PSU last) and follow
+docs/power_check.md (voltage gates) before any motion command.
