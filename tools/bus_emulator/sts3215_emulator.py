@@ -19,6 +19,7 @@ BROADCAST = 0xFE
 TORQUE_ENABLE = 40
 GOAL_POSITION = 42
 PRESENT_POSITION = 56
+STEPS_PER_SECOND = 600
 INSTRUCTIONS = {1: "PING", 2: "READ", 3: "WRITE", 0x82: "SYNC_READ",
                 0x83: "SYNC_WRITE"}
 
@@ -65,15 +66,18 @@ class Servo:
         self.position = 2048.0
         self.updated_at = time.monotonic()
 
+    @property
+    def goal(self):
+        encoded = int.from_bytes(
+            self.registers[GOAL_POSITION:GOAL_POSITION + 2], "little"
+        )
+        return -(encoded & 0x7FFF) if encoded & 0x8000 else encoded
+
     def advance(self, now):
-        distance = (now - self.updated_at) * 600
+        distance = (now - self.updated_at) * STEPS_PER_SECOND
         self.updated_at = now
         if self.registers[TORQUE_ENABLE]:
-            encoded = int.from_bytes(
-                self.registers[GOAL_POSITION:GOAL_POSITION + 2], "little"
-            )
-            goal = -(encoded & 0x7FFF) if encoded & 0x8000 else encoded
-            delta = goal - self.position
+            delta = self.goal - self.position
             self.position += max(-distance, min(distance, delta))
 
     def write(self, address, data, now):
@@ -95,17 +99,35 @@ def write_all(fd, data):
 
 
 class Bus:
-    def __init__(self, fd, log):
+    def __init__(self, fd, log, settle_before_torque_off=False):
         self.fd = fd
         self.log = log
         self.servos = {servo_id: Servo() for servo_id in SERVO_IDS}
         self.sequence = 0
+        self.settle_before_torque_off = settle_before_torque_off
+
+    def write(self, servo, address, data, now):
+        torque_offset = TORQUE_ENABLE - address
+        if (self.settle_before_torque_off and 0 <= torque_offset < len(data)
+                and data[torque_offset] == 0 and servo.registers[TORQUE_ENABLE]):
+            servo.advance(now)
+            time.sleep(abs(servo.goal - servo.position) / STEPS_PER_SECOND)
+            now = time.monotonic()
+        servo.write(address, data, now)
 
     def record(self, event, **fields):
         timestamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         print(json.dumps(dict(timestamp=timestamp, event=event,
                               request=self.sequence, **fields)),
               file=self.log, flush=True)
+
+    def final_state(self):
+        now = time.monotonic()
+        state = {}
+        for servo_id, servo in self.servos.items():
+            servo.advance(now)
+            state[str(servo_id)] = {"goal": servo.goal, "present": round(servo.position)}
+        return state
 
     def reply(self, name, servo_id, data=b""):
         body = bytes((servo_id, len(data) + 2, 0)) + data
@@ -129,7 +151,7 @@ class Bus:
         elif name == "WRITE" and len(params) >= 2:
             for target in ids:
                 if target in self.servos:
-                    self.servos[target].write(params[0], params[1:], now)
+                    self.write(self.servos[target], params[0], params[1:], time.monotonic())
         elif name == "READ" and len(params) == 2 and servo_id in self.servos:
             address, size = params
             if size <= 253:
@@ -150,7 +172,7 @@ class Bus:
                         self.servos[target].write(address, params[offset + 1:offset + stride], now)
 
 
-def run(fd, baud, log):
+def run(fd, baud, log, settle_before_torque_off=False):
     tty.setraw(fd)
     settings = termios.tcgetattr(fd)
     settings[2] |= termios.CLOCAL | termios.CREAD
@@ -168,19 +190,20 @@ def run(fd, baud, log):
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     parser = StreamParser()
-    bus = Bus(fd, log)
+    bus = Bus(fd, log, settle_before_torque_off)
     bus.record("ready")
     while True:
         readable, _, _ = select.select([fd], [], [], 0 if stopping else 0.1)
         if not readable:
             if stopping:
-                return
+                break
             continue
         data = os.read(fd, 4096)
         if not data:
-            return
+            break
         for instruction in parser.feed(data):
             bus.handle(*instruction)
+    return bus
 
 
 def main():
@@ -188,6 +211,9 @@ def main():
     parser.add_argument("--port", required=True)
     parser.add_argument("--baud", type=int, default=1000000)
     parser.add_argument("--log")
+    parser.add_argument("--state-out", help="write final servo positions as JSON on shutdown")
+    parser.add_argument("--settle-before-torque-off", action="store_true",
+                        help="allow powered motion to finish before applying torque-off")
     args = parser.parse_args()
     baud = getattr(termios, f"B{args.baud}", None)
     if baud is None:
@@ -201,7 +227,11 @@ def main():
     with log as output:
         fd = os.open(args.port, os.O_RDWR | os.O_NOCTTY)
         try:
-            run(fd, baud, output)
+            bus = run(fd, baud, output, args.settle_before_torque_off)
+            if args.state_out:
+                with open(args.state_out, "w", encoding="utf-8") as state:
+                    json.dump(bus.final_state(), state)
+                    state.write("\n")
         finally:
             os.close(fd)
 
