@@ -1,9 +1,45 @@
 # Pan-tilt firmware (Raspberry Pi Pico + PCA9685)
 
-Minimal firmware that drives the ESP32-CAM pan-tilt mount: pan sweeps
-between its angle limits, tilt holds the look-down home angle. All angle,
-limit and pulse logic lives in `../pan_tilt/` and is unit-tested on the
-host (`cmake -S ../pan_tilt -B build-host && cmake --build build-host`).
+Minimal firmware that drives the ESP32-CAM pan-tilt mount: it holds a
+camera pose and takes pose commands over USB serial. Command parsing,
+angle limits and pulse mapping live in `../pan_tilt/` and are unit-tested
+on the host:
+
+```sh
+cmake -S ../pan_tilt -B build-host && cmake --build build-host
+ctest --test-dir build-host --output-on-failure
+```
+
+## Boot behavior
+
+The firmware boots into **HOLD** at the home pose (pan 0, tilt -45) and
+asserts both axes every cycle. It does not sweep unless told to.
+
+Why: the host's camera calibration assumes one pose, so the camera must
+stay at a fixed, reproducible one. Send `HOME` to return to it after any
+other command. The pose is not saved across a reset.
+
+## Serial commands
+
+Open the Pico's USB serial port and send one command per line, ending in
+`\n` (`\r` is ignored). Commands are **uppercase-only**; separate arguments
+with spaces or tabs. Angles are in degrees.
+
+| Command | Effect |
+|---|---|
+| `POSE <pan> <tilt>` | Set both axes and HOLD |
+| `PAN <deg>` | Set pan and HOLD; tilt unchanged |
+| `TILT <deg>` | Set tilt; a running sweep continues |
+| `HOME` | Pan 0, tilt -45, HOLD |
+| `SWEEP ON` | Sweep pan from its current angle; tilt unchanged |
+| `SWEEP OFF` | HOLD at the pan angle where the sweep stopped |
+| `GET` | Reply `POSE <pan> <tilt>`, one decimal |
+
+- Out-of-range angles are clamped to the axis limits, and `GET` reports
+  the clamped values. These are commanded angles, not measured ones.
+- A successful command has no reply except `GET`. An unknown or malformed
+  line, or one longer than 64 characters, replies `ERR` and leaves the
+  pose unchanged. Blank lines are ignored.
 
 ## Wiring
 
@@ -34,6 +70,8 @@ cp build/pan_tilt_pico.uf2 /Volumes/RPI-RP2/
   (pan +/-85 deg, tilt -75..+35 deg) before any pulse is emitted, and
   pulses are clamped to 600..2400 us.
 - If the PCA9685 does not answer on I2C, the onboard LED blinks and init
-  is retried once per second; no pulses are emitted in that state.
-- First power-up: run the servos unloaded (horns off) and confirm the
-  sweep direction and center before attaching the camera holder.
+  is retried once per second; no pulses are emitted and no commands are
+  processed in that state.
+- First power-up: run the servos unloaded (horns off), confirm the center
+  at boot, then send `SWEEP ON` to confirm the sweep direction before
+  attaching the camera holder.

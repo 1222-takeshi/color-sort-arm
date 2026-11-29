@@ -1,27 +1,81 @@
-// Pan-tilt demo firmware for the ESP32-CAM mount (Raspberry Pi Pico).
+// Pan-tilt firmware for the ESP32-CAM mount (Raspberry Pi Pico).
 //
 // Wiring: I2C0 on GP4 (SDA) / GP5 (SCL) to the PCA9685 (address 0x40).
 // Channel 0 = pan servo, channel 1 = tilt servo. Servo power (5-6 V) is
-// fed to the PCA9685 V+ from a separate supply; only GND is shared with
-// the Pico. Behavior: pan sweeps slowly between its limits, tilt holds
-// the home angle that looks down at the workspace. Angles, limits and
-// the pulse mapping live in firmware/pan_tilt (host-tested).
+// fed to the PCA9685 V+ from a separate supply; the Pico shares GND with
+// the PCA9685 and powers its VCC (logic) from 3V3. Behavior: boots holding the home pose (pan 0, looking down at
+// the workspace) and takes pose commands over USB serial; the pan sweep is
+// opt-in. Commands, limits and the pulse mapping live in firmware/pan_tilt
+// (host-tested).
+#include <cstdio>
+
 #include "hardware/i2c.h"
 #include "pca9685.h"
 #include "pico/stdlib.h"
 
+#include "firmware/pan_tilt/command_parser.h"
 #include "firmware/pan_tilt/pan_tilt.h"
 
 namespace {
+constexpr double kPanHomeDeg = 0.0;
 constexpr double kTiltHomeDeg = -45.0;   // look down at the workspace
 constexpr double kPanSweepSpeed = 30.0;  // deg/s
 constexpr int kStepMs = 20;              // 50 Hz update, matches PWM rate
+// Bounds the serial reads per cycle so a flooding host cannot stall the
+// servo updates.
+constexpr int kMaxCharsPerCycle = 128;
+
+// Angles are stored clamped, so GET reports what the servos are sent.
+struct PoseState {
+  double pan = kPanHomeDeg;
+  double tilt = kTiltHomeDeg;
+  bool sweeping = false;
+};
 
 void setAxis(Pca9685& pwm, int channel, double angle_deg,
              const pantilt::AxisConfig& axis) {
   const int pulse_us = pantilt::angleToPulseUs(angle_deg, axis);
   pwm.setOffCount(static_cast<uint8_t>(channel),
                   pantilt::pulseUsToCounts(pulse_us));
+}
+
+// A command that sets pan (POSE, PAN, HOME) also ends a sweep; TILT does
+// not. SWEEP OFF holds the pan angle where the sweep stopped.
+void applyCommand(const pantilt::Command& command, PoseState& pose,
+                  pantilt::Sweeper& sweeper) {
+  using pantilt::clampAngle;
+  using pantilt::CommandType;
+  switch (command.type) {
+    case CommandType::kSetPose:
+      pose.pan = clampAngle(command.pan, pantilt::kPanConfig);
+      pose.tilt = clampAngle(command.tilt, pantilt::kTiltConfig);
+      pose.sweeping = false;
+      break;
+    case CommandType::kSetPan:
+      pose.pan = clampAngle(command.pan, pantilt::kPanConfig);
+      pose.sweeping = false;
+      break;
+    case CommandType::kSetTilt:
+      pose.tilt = clampAngle(command.tilt, pantilt::kTiltConfig);
+      break;
+    case CommandType::kHome:
+      pose = PoseState{};
+      break;
+    case CommandType::kSweep:
+      if (command.sweep_on && !pose.sweeping) {
+        // Start from the current pan angle so the servo does not jump.
+        sweeper = pantilt::Sweeper(pantilt::kPanConfig, kPanSweepSpeed,
+                                   pose.pan);
+      }
+      pose.sweeping = command.sweep_on;
+      break;
+    case CommandType::kGetPose:
+      std::printf("POSE %.1f %.1f\n", pose.pan, pose.tilt);
+      break;
+    case CommandType::kError:
+      std::printf("ERR\n");
+      break;
+  }
 }
 }  // namespace
 
@@ -49,13 +103,23 @@ int main() {
     }
   }
 
-  pantilt::Sweeper pan(pantilt::kPanConfig, kPanSweepSpeed, 0.0);
+  pantilt::CommandParser parser;
+  PoseState pose;
+  pantilt::Sweeper sweeper(pantilt::kPanConfig, kPanSweepSpeed, pose.pan);
   while (true) {
-    const double angle = pan.update(kStepMs / 1000.0);
-    setAxis(pwm, pantilt::kPanChannel, angle, pantilt::kPanConfig);
-    // Re-assert tilt every cycle too, so a transient I2C error on one
-    // write cannot leave the tilt servo uncommanded until reboot.
-    setAxis(pwm, pantilt::kTiltChannel, kTiltHomeDeg, pantilt::kTiltConfig);
+    for (int i = 0; i < kMaxCharsPerCycle; ++i) {
+      const int c = getchar_timeout_us(0);
+      if (c == PICO_ERROR_TIMEOUT) break;
+      pantilt::Command command;
+      if (parser.feed(static_cast<char>(c), &command)) {
+        applyCommand(command, pose, sweeper);
+      }
+    }
+    if (pose.sweeping) pose.pan = sweeper.update(kStepMs / 1000.0);
+    // Re-assert both axes every cycle, so a transient I2C error on one
+    // write cannot leave a servo uncommanded until reboot.
+    setAxis(pwm, pantilt::kPanChannel, pose.pan, pantilt::kPanConfig);
+    setAxis(pwm, pantilt::kTiltChannel, pose.tilt, pantilt::kTiltConfig);
     sleep_ms(kStepMs);
   }
 }
