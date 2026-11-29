@@ -8,6 +8,11 @@
 //     first goal write, and disabled again on disconnect.
 //   - goals go out as one SYNC_WRITE starting at ACC (7 bytes per
 //     servo: ACC, goal position, goal time 0, goal speed 0).
+//   - every goal call returns only after the commanded joints are
+//     within tolerance of their targets; on timeout it throws.
+//     Exception: a closing setGripper also returns when the gripper
+//     stalls short of its target (position steady), as when it holds an
+//     object, but only after it has moved at least 1 degree.
 //   - feedback is one SYNC_READ of 6 bytes from PRESENT_POSITION
 //     (position, speed, load), decoded with the sign-magnitude rules.
 // Joint angle <-> step conversion reuses angleToSteps(); per-joint
@@ -36,8 +41,14 @@ class ByteTransport {
 
 class Sts3215ArmDriver : public ArmDriver {
  public:
-  explicit Sts3215ArmDriver(ByteTransport& transport)
-      : transport_(transport) {}
+  // The last three arguments bound the arrival wait after each goal.
+  explicit Sts3215ArmDriver(ByteTransport& transport,
+                            double tolerance_deg = 2.0, int timeout_ms = 6000,
+                            int poll_ms = 20)
+      : transport_(transport),
+        tolerance_deg_(tolerance_deg),
+        move_timeout_ms_(timeout_ms),
+        poll_ms_(poll_ms) {}
 
   // Per-joint center offsets [degrees], indexed by servo ID - 1.
   // Filled in from the #4 calibration; defaults are all zero.
@@ -53,17 +64,29 @@ class Sts3215ArmDriver : public ArmDriver {
   ArmState readState() override;
 
  private:
-  // Send the request, then collect status packets until `expect`
-  // arrive or the deadline passes. Returns what arrived.
+  // Send the request, then collect status packets carrying `param_len`
+  // bytes until `expect` arrive or the deadline passes. Other packets
+  // (such as WRITE acknowledgements) are dropped.
   std::vector<sts::StatusPacket> transact(
-      const std::vector<uint8_t>& request, size_t expect, int timeout_ms);
-  void sendGoals();  // enables torque on the first call
+      const std::vector<uint8_t>& request, size_t expect, size_t param_len,
+      int timeout_ms);
+  // Writes all goals (enabling torque on the first call), then waits
+  // for the `commanded` servo IDs to arrive. `stall_from_deg` is for a
+  // closing gripper alone: its position at the start of the call. If
+  // set, a steady position after moving away from it also ends the wait.
+  void sendGoals(const std::vector<int>& commanded,
+                 const double* stall_from_deg = nullptr);
+  void waitForArrival(const std::vector<int>& ids,
+                      const double* stall_from_deg);
   int goalSteps(int id) const { return goals_[id - 1]; }
   void setGoal(int id, double angle_deg) {
     goals_[id - 1] = angleToSteps(angle_deg, centers_[id - 1]);
   }
 
   ByteTransport& transport_;
+  double tolerance_deg_;
+  int move_timeout_ms_;
+  int poll_ms_;
   std::array<double, 6> centers_{};
   std::array<int, 6> goals_{2048, 2048, 2048, 2048, 2048, 2048};
   bool connected_ = false;

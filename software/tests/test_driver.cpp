@@ -1,9 +1,11 @@
 // Tests for Sts3215ArmDriver over a fake transport that answers
 // PING and SYNC_READ like a real bus. Assert-style, no dependencies.
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <map>
 #include <set>
+#include <string>
 #include <vector>
 
 #include "app/sts3215_driver.h"
@@ -51,6 +53,13 @@ class FakeTransport : public arm::ByteTransport {
   std::map<int, int> positions;  // id -> present position steps
   std::set<int> silent;
   std::vector<std::pair<int, int>> torque_writes;  // (id, value)
+  // Lagging-feedback mode: a scripted id reports the next entry on each
+  // SYNC_READ and then holds the last one. Unscripted ids reach their
+  // goal as soon as it is written, unless listed in `stuck`.
+  std::map<int, std::vector<int>> script;
+  std::set<int> stuck;
+  bool ack_writes = false;  // reply to WRITE, as a real servo may
+  int sync_reads = 0;
 
   void write(const std::vector<uint8_t>& bytes) override {
     written.insert(written.end(), bytes.begin(), bytes.end());
@@ -77,12 +86,24 @@ class FakeTransport : public arm::ByteTransport {
     } else if (inst == sts::kInstWrite && pkt.size() >= 7 &&
                pkt[5] == sts::kRegTorqueEnable) {
       torque_writes.push_back({id, pkt[6]});
+      if (ack_writes) reply(statusPacket(id, {}));
+    } else if (inst == sts::kInstSyncWrite) {
+      for (size_t i = 7; i + 7 < pkt.size(); i += 8) {
+        const uint8_t sid = pkt[i];
+        if (!stuck.count(sid)) positions[sid] = sts::decodeU16(&pkt[i + 2]);
+      }
     } else if (inst == sts::kInstSyncRead) {
+      ++sync_reads;
       const uint8_t len = pkt[6];
       for (size_t i = 7; i < pkt.size() - 1; ++i) {
         const uint8_t sid = pkt[i];
         if (silent.count(sid)) continue;
         std::vector<uint8_t> params(len, 0);
+        auto& next = script[sid];
+        if (!next.empty()) {
+          positions[sid] = next.front();
+          next.erase(next.begin());
+        }
         uint8_t le[2];
         sts::encodeU16(static_cast<uint16_t>(positions[sid]), le);
         params[0] = le[0];
@@ -170,12 +191,225 @@ void testConnectFailure() {
   }
   CHECK(threw);
 }
+// Runs `move` and returns the error message, or "" if it did not throw.
+template <typename F>
+std::string errorOf(F move) {
+  try {
+    move();
+  } catch (const std::runtime_error& e) {
+    return e.what();
+  }
+  return "";
+}
+
+bool contains(const std::string& text, const char* part) {
+  return text.find(part) != std::string::npos;
+}
+
+// True if every packet after the last SYNC_WRITE is a SYNC_READ.
+bool onlyReadsAfterSyncWrite(const std::vector<uint8_t>& written) {
+  bool seen = false, ok = true;
+  for (const auto& pkt : splitPackets(written)) {
+    if (pkt[4] == sts::kInstSyncWrite) {
+      seen = true;
+      ok = true;
+    } else if (pkt[4] != sts::kInstSyncRead) {
+      ok = false;
+    }
+  }
+  return seen && ok;
+}
+
+// Short timeout and poll interval so the failing cases finish quickly.
+constexpr double kTol = 2.0;
+constexpr int kTimeout = 200;
+constexpr int kPoll = 1;
+
+// Alternates between two positions far from closed, for longer than
+// kTimeout at one read per kPoll: neither arrived nor stalled.
+std::vector<int> restlessGripper() {
+  std::vector<int> steps;
+  for (int i = 0; i < 1000; ++i) steps.push_back(i % 2 ? 2500 : 2600);
+  return steps;
+}
+
+void testMoveWaitsForArrival() {
+  FakeTransport bus = makeBus();
+  arm::Sts3215ArmDriver driver(bus, kTol, kTimeout, kPoll);
+  driver.connect();
+  const int goal = arm::angleToSteps(30);
+  // 22 steps = 1.93 deg (inside tolerance), 23 steps = 2.02 deg.
+  bus.script[1] = {2048, 2200, goal - 23, goal - 22, goal};
+  arm::JointAngles a;
+  a.base = 30;
+  a.shoulder = 45;
+  bus.sync_reads = 0;
+  driver.moveJoints(a);
+  CHECK(bus.sync_reads == 4);
+  CHECK(bus.script[1].size() == 1);
+  CHECK(onlyReadsAfterSyncWrite(bus.written));
+}
+
+void testMoveTimeout() {
+  FakeTransport bus = makeBus();
+  arm::Sts3215ArmDriver driver(bus, kTol, kTimeout, kPoll);
+  driver.connect();
+  bus.stuck.insert(3);  // elbow stays at 0 deg
+  arm::JointAngles a;
+  a.shoulder = 45;
+  a.elbow = -30;
+  const std::string error = errorOf([&] { driver.moveJoints(a); });
+  CHECK(contains(error, "elbow"));
+  CHECK(contains(error, "30.0 deg"));
+  CHECK(!contains(error, "shoulder"));
+  CHECK(onlyReadsAfterSyncWrite(bus.written));
+}
+
+void testGripperAndWristRollWait() {
+  FakeTransport bus = makeBus();
+  arm::Sts3215ArmDriver driver(bus, kTol, kTimeout, kPoll);
+  driver.connect();
+  bus.stuck.insert(1);  // not commanded below, so never waited on
+  bus.positions[1] = 3000;
+
+  bus.script[6] = {2048, 2500, arm::angleToSteps(90)};
+  bus.sync_reads = 0;
+  driver.setGripper(1.0);
+  CHECK(bus.sync_reads == 3);
+
+  bus.script[5] = {2048, 2300, arm::angleToSteps(45)};
+  bus.sync_reads = 0;
+  driver.setWristRoll(45);
+  CHECK(bus.sync_reads == 3);
+
+  bus.stuck.insert(5);
+  // Keeps moving: neither arrived nor stalled.
+  bus.script[6] = restlessGripper();
+  CHECK(contains(errorOf([&] { driver.setGripper(0.0); }), "gripper"));
+  CHECK(contains(errorOf([&] { driver.setWristRoll(-45); }), "wrist_roll"));
+}
+
+void testWriteAcksAreNotFeedback() {
+  FakeTransport bus = makeBus();
+  bus.ack_writes = true;
+  arm::Sts3215ArmDriver driver(bus, kTol, kTimeout, kPoll);
+  driver.connect();
+  arm::JointAngles a;
+  a.base = -180;  // 0 steps: what an ack misread as feedback would report
+  bus.stuck.insert(1);
+  CHECK(contains(errorOf([&] { driver.moveJoints(a); }), "base"));
+}
+
+void testGripperStallIsSuccess() {
+  FakeTransport bus = makeBus();
+  constexpr int kLongTimeout = 2000;
+  arm::Sts3215ArmDriver driver(bus, kTol, kLongTimeout, kPoll);
+  bus.positions[6] = arm::angleToSteps(90);
+  driver.connect();
+  bus.stuck.insert(6);
+  // Closes partway, then holds 2300 steps (22 deg) on an object.
+  bus.script[6] = {3072, 2800, 2500, 2300};
+  const auto start = std::chrono::steady_clock::now();
+  const std::string error = errorOf([&] { driver.setGripper(0.0); });
+  const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::steady_clock::now() - start)
+                           .count();
+  CHECK(error.empty());
+  CHECK(bus.script[6].empty());  // did not give up while still closing
+  CHECK(elapsed >= 100);         // steady for the whole stall span
+  CHECK(elapsed < kLongTimeout / 2);
+}
+
+// Closes the gripper from 90 deg with scripted feedback that then holds
+// its last value; returns the error message, or "" on success.
+std::string closeFromOpen(const std::vector<int>& feedback,
+                          int timeout_ms = kTimeout) {
+  FakeTransport bus = makeBus();
+  arm::Sts3215ArmDriver driver(bus, kTol, timeout_ms, kPoll);
+  bus.positions[6] = arm::angleToSteps(90);
+  driver.connect();
+  bus.stuck.insert(6);
+  bus.script[6] = feedback;
+  return errorOf([&] { driver.setGripper(0.0); });
+}
+
+void testMotionlessGripperTimesOut() {
+  const std::string error = closeFromOpen({});
+  CHECK(contains(error, "timed out"));
+  CHECK(contains(error, "gripper"));
+  // 11 steps = 0.97 deg: not enough travel to count as moving.
+  CHECK(contains(closeFromOpen({3072, 3061}), "timed out"));
+  // 12 steps = 1.05 deg: moved, then stalled.
+  CHECK(closeFromOpen({3072, 3060}).empty());
+}
+
+void testSlowStartIsNotAStall() {
+  // Still for longer than the stall span, then closes and holds.
+  std::vector<int> feedback(150, 3072);
+  feedback.push_back(2800);
+  feedback.push_back(2300);
+  FakeTransport bus = makeBus();
+  arm::Sts3215ArmDriver driver(bus, kTol, 2000, kPoll);
+  bus.positions[6] = arm::angleToSteps(90);
+  driver.connect();
+  bus.stuck.insert(6);
+  bus.script[6] = feedback;
+  CHECK(errorOf([&] { driver.setGripper(0.0); }).empty());
+  CHECK(bus.script[6].empty());
+}
+
+void testOpeningStallTimesOut() {
+  FakeTransport bus = makeBus();
+  arm::Sts3215ArmDriver driver(bus, kTol, kTimeout, kPoll);
+  driver.connect();  // gripper at 0 deg (closed)
+  bus.stuck.insert(6);
+  bus.script[6] = {2048, 2300, 2500, 2600};  // jams short of 90 deg
+  const std::string error = errorOf([&] { driver.setGripper(1.0); });
+  CHECK(contains(error, "timed out"));
+  CHECK(contains(error, "gripper"));
+  CHECK(bus.script[6].empty());
+}
+
+void testRestlessGripperTimesOut() {
+  FakeTransport bus = makeBus();
+  arm::Sts3215ArmDriver driver(bus, kTol, kTimeout, kPoll);
+  driver.connect();
+  bus.stuck.insert(6);
+  bus.script[6] = restlessGripper();
+  const std::string error = errorOf([&] { driver.setGripper(0.0); });
+  CHECK(contains(error, "timed out"));
+  CHECK(contains(error, "gripper"));
+}
+
+void testArmStallStillThrows() {
+  FakeTransport bus = makeBus();
+  arm::Sts3215ArmDriver driver(bus, kTol, kTimeout, kPoll);
+  driver.connect();
+  bus.stuck.insert(1);
+  bus.script[1] = {2048, 2150, 2200};  // then holds, short of 30 deg
+  arm::JointAngles a;
+  a.base = 30;
+  a.shoulder = 45;
+  const std::string error = errorOf([&] { driver.moveJoints(a); });
+  CHECK(contains(error, "timed out"));
+  CHECK(contains(error, "base"));
+}
 }  // namespace
 
 int main() {
   testConnectAndReadState();
   testMoveJointsAndTorque();
   testConnectFailure();
+  testMoveWaitsForArrival();
+  testMoveTimeout();
+  testGripperAndWristRollWait();
+  testWriteAcksAreNotFeedback();
+  testGripperStallIsSuccess();
+  testMotionlessGripperTimesOut();
+  testSlowStartIsNotAStall();
+  testOpeningStallTimesOut();
+  testRestlessGripperTimesOut();
+  testArmStallStillThrows();
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   if (g_failures == 0) std::printf("ALL TESTS PASSED\n");
   return g_failures == 0 ? 0 : 1;
