@@ -62,8 +62,15 @@ Note: the calibration file format is the plain-text format written by
   still untuned (see issue #7).
 - The STS3215 driver (`app/sts3215_driver.*`) and the POSIX serial
   transport are implemented and host-tested against a fake bus
-  (`driver_tests`, 28 checks); `color_sort --port <device>` selects
-  the real driver. On-hardware verification is still pending (issue
+  (`driver_tests`, 57 checks); `color_sort --port <device>` selects
+  the real driver. Each move, wrist-roll and gripper command waits
+  until the commanded joints are within 2 degrees of the goal, and
+  fails after 6 s (constructor parameters), which aborts the sort and,
+  with `--port`, attempts to turn torque off. A closing gripper command
+  also succeeds when the gripper stalls short of its goal after moving
+  at least 1 degree (position steady within 0.5 degrees over 5 polls
+  and about 100 ms); opening must reach the goal.
+  On-hardware verification is still pending (issue
   #6 acceptance): no servo has been attached yet, and the joint
   direction / center conventions are the #4 calibration's job.
 - The IK link lengths in `ik.h` (`ArmParams`) are provisional estimates

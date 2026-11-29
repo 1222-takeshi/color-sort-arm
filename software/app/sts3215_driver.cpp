@@ -3,13 +3,23 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <deque>
 #include <stdexcept>
+#include <thread>
 
 namespace arm {
 namespace {
 
 constexpr int kTimeoutMs = 100;
 constexpr uint8_t kGoalAcc = 20;  // provisional acceleration (register units)
+// Gripper stall: this many consecutive polls, spanning at least this
+// long, with the position staying within this range.
+constexpr size_t kStallPolls = 5;
+constexpr std::chrono::milliseconds kStallSpan{100};
+constexpr double kStallRangeDeg = 0.5;
+// No stall counts until the gripper has moved this far in this call.
+constexpr double kStallMinTravelDeg = 1.0;
 
 std::vector<uint8_t> idList() { return {1, 2, 3, 4, 5, 6}; }
 
@@ -22,7 +32,8 @@ double stepsToAngle(int steps, double center_deg) {
 }  // namespace
 
 std::vector<sts::StatusPacket> Sts3215ArmDriver::transact(
-    const std::vector<uint8_t>& request, size_t expect, int timeout_ms) {
+    const std::vector<uint8_t>& request, size_t expect, size_t param_len,
+    int timeout_ms) {
   transport_.write(request);
   sts::StreamParser parser;
   std::vector<sts::StatusPacket> out;
@@ -36,8 +47,9 @@ std::vector<sts::StatusPacket> Sts3215ArmDriver::transact(
             .count());
     const auto chunk = transport_.readSome(std::max(1, remain));
     if (chunk.empty()) continue;
-    auto packets = parser.feed(chunk);
-    out.insert(out.end(), packets.begin(), packets.end());
+    for (auto& packet : parser.feed(chunk)) {
+      if (packet.params.size() == param_len) out.push_back(std::move(packet));
+    }
   }
   return out;
 }
@@ -47,7 +59,7 @@ void Sts3215ArmDriver::connect() {
   std::vector<int> missing;
   for (const auto& entry : jointIds()) {
     const int id = entry.second;
-    const auto replies = transact(sts::pingPacket(id), 1, kTimeoutMs);
+    const auto replies = transact(sts::pingPacket(id), 1, 0, kTimeoutMs);
     if (replies.empty() || replies[0].id != id) missing.push_back(id);
   }
   if (!missing.empty()) {
@@ -75,7 +87,8 @@ void Sts3215ArmDriver::disconnect() {
   connected_ = false;
 }
 
-void Sts3215ArmDriver::sendGoals() {
+void Sts3215ArmDriver::sendGoals(const std::vector<int>& commanded,
+                                 const double* stall_from_deg) {
   if (!connected_) throw std::runtime_error("STS3215 driver not connected");
   if (!torque_on_) {
     for (const auto& entry : jointIds()) {
@@ -91,6 +104,60 @@ void Sts3215ArmDriver::sendGoals() {
     items.push_back({id, {kGoalAcc, le[0], le[1], 0, 0, 0, 0}});
   }
   transport_.write(sts::syncWritePacket(sts::kRegAcc, 7, items));
+  waitForArrival(commanded, stall_from_deg);
+}
+
+void Sts3215ArmDriver::waitForArrival(const std::vector<int>& ids,
+                                      const double* stall_from_deg) {
+  const auto deadline = std::chrono::steady_clock::now() +
+                        std::chrono::milliseconds(move_timeout_ms_);
+  // Gripper positions since it started moving, for stall acceptance.
+  bool moved = false;
+  std::deque<std::pair<std::chrono::steady_clock::time_point, double>> recent;
+  for (;;) {
+    const ArmState state = readState();
+    const auto now = std::chrono::steady_clock::now();
+    std::string lagging;
+    for (const auto& entry : jointIds()) {
+      const int id = entry.second;
+      if (std::find(ids.begin(), ids.end(), id) == ids.end()) continue;
+      // Compare with the step goal actually sent, which may be clamped.
+      const double error =
+          std::fabs(stepsToAngle(goalSteps(id), centers_[id - 1]) -
+                    state.joints.at(entry.first));
+      if (error <= tolerance_deg_) continue;
+      char text[64];
+      std::snprintf(text, sizeof(text), " %s (%.1f deg remaining)",
+                    entry.first.c_str(), error);
+      lagging += text;
+    }
+    if (lagging.empty()) return;
+    if (stall_from_deg) {
+      const double position = state.joints.at("gripper");
+      moved = moved ||
+              std::fabs(position - *stall_from_deg) >= kStallMinTravelDeg;
+      // Samples from before the motion earn no stall credit.
+      if (moved) recent.emplace_back(now, position);
+      // Keep the shortest tail that is still long enough to judge.
+      while (recent.size() > kStallPolls &&
+             now - recent[1].first >= kStallSpan) {
+        recent.pop_front();
+      }
+      if (recent.size() >= kStallPolls &&
+          now - recent.front().first >= kStallSpan) {
+        const auto range = std::minmax_element(
+            recent.begin(), recent.end(),
+            [](const auto& a, const auto& b) { return a.second < b.second; });
+        if (range.second->second - range.first->second <= kStallRangeDeg) return;
+      }
+    }
+    if (std::chrono::steady_clock::now() >= deadline) {
+      throw std::runtime_error("STS3215 move timed out after " +
+                               std::to_string(move_timeout_ms_) +
+                               " ms, not arrived:" + lagging);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(poll_ms_));
+  }
 }
 
 void Sts3215ArmDriver::moveJoints(const JointAngles& angles) {
@@ -98,25 +165,32 @@ void Sts3215ArmDriver::moveJoints(const JointAngles& angles) {
   setGoal(2, angles.shoulder);
   setGoal(3, angles.elbow);
   setGoal(4, angles.wrist);
-  sendGoals();
+  sendGoals({1, 2, 3, 4});
 }
 
 void Sts3215ArmDriver::setWristRoll(double angle_deg) {
   setGoal(5, angle_deg);
-  sendGoals();
+  sendGoals({5});
 }
 
 void Sts3215ArmDriver::setGripper(double open_fraction) {
   open_fraction = std::max(0.0, std::min(1.0, open_fraction));
+  if (!connected_) throw std::runtime_error("STS3215 driver not connected");
+  // Where this call starts from: gives the direction and the travel.
+  const ArmState start = readState();
   // Provisional mapping, same convention as the stub (0..90 degrees);
   // replaced by the measured endpoints from the #4 calibration.
   setGoal(6, open_fraction * 90.0);
-  sendGoals();
+  // A gripper closing on an object stops short of its target by design.
+  // A jam while opening must not pass, or the object is carried away.
+  const bool closing = open_fraction < start.gripper_open;
+  const double start_deg = start.joints.at("gripper");
+  sendGoals({6}, closing ? &start_deg : nullptr);
 }
 
 ArmState Sts3215ArmDriver::readState() {
   const auto replies = transact(
-      sts::syncReadPacket(sts::kRegPresentPosition, 6, idList()), 6,
+      sts::syncReadPacket(sts::kRegPresentPosition, 6, idList()), 6, 6,
       kTimeoutMs * 2);
   if (replies.size() < 6) {
     throw std::runtime_error("STS3215 readState: expected 6 replies, got " +
@@ -124,7 +198,7 @@ ArmState Sts3215ArmDriver::readState() {
   }
   std::array<int, 6> steps{};
   for (const auto& st : replies) {
-    if (st.id < 1 || st.id > 6 || st.params.size() < 6) continue;
+    if (st.id < 1 || st.id > 6) continue;
     steps[st.id - 1] =
         sts::decodeSignedMagnitude(sts::decodeU16(st.params.data()), 15);
   }

@@ -89,8 +89,9 @@ bool pickAndPlace(arm::ArmDriver& driver, const std::string& label,
   const double y = world_xy.second;
   const auto& place = it->second;
   try {
-    // Pick: above -> descend -> grasp -> lift.
+    // Pick: above -> open -> descend -> grasp -> lift.
     moveTo(driver, x, y, kGraspZ + kApproachLift);
+    driver.setGripper(1.0);
     moveTo(driver, x, y, kGraspZ);
     driver.setGripper(0.0);
     moveTo(driver, x, y, kGraspZ + kApproachLift);
@@ -473,6 +474,15 @@ int main(int argc, char** argv) {
     done = runSorting(detections, calib, *driver);
     driver->disconnect();
   } catch (const std::exception& e) {
+    // Do not leave torque on against an obstruction. The stub has no
+    // torque, so it is left alone.
+    if (driver && !port.empty()) {
+      try {
+        driver->disconnect();
+      } catch (...) {
+        // The original error below is the one to report.
+      }
+    }
     std::cerr << "error: " << e.what() << "\n";
     return 1;
   }
