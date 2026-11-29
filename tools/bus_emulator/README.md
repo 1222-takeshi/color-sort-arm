@@ -43,3 +43,41 @@ Baud defaults to 1000000 and logging defaults to stdout.
 
 A PTY exercises the protocol and software sequence. Real 1 Mbaud timing
 and electrical behavior remain part of on-hardware acceptance #5/#6.
+
+## Camera-to-bus rehearsal
+
+From the repository root, use the binary built above for a synthetic smoke run:
+
+```sh
+python3 tools/bus_emulator/rehearsal.py --bin /tmp/color-sort-build/color_sort --synthetic
+```
+
+Camera mode requires a `color_sort` build with OpenCV, a JPEG containing
+one red object and one blue object, and a calibration file for that image:
+
+```sh
+python3 tools/bus_emulator/rehearsal.py --bin /tmp/color-sort-build/color_sort \
+  --image /path/to/rehearsal.jpg --calibration /path/to/calib.txt
+```
+
+The harness serves the JPEG's directory on an ephemeral loopback port
+and uses the real serial driver over relayed PTYs in both modes. The
+host timeout defaults to 60 seconds and can be changed with `--timeout`.
+The emulator's optional `--state-out PATH` writes each servo's final
+goal and present position in steps as JSON on SIGTERM or SIGINT.
+The rehearsal enables `--settle-before-torque-off` because the host
+queues goals and torque-off without waiting for physical motion. The
+emulator lets each powered servo finish moving at 600 steps/s before
+applying its torque-off write. R4 measures the final state with that
+settling window.
+
+### Rehearsal criteria (pre-registered 2026-11-29)
+
+- **R1** — The host prints `2 object(s) detected` in camera mode or
+  `4 object(s) detected` in synthetic mode.
+- **R2** — The host exits 0 and prints `sorting complete`.
+- **R3** — C2–C5 above all pass using the same grader as `pty_check.py`.
+- **R4** — Each of the six servos finishes within 30 steps of its goal
+  in the final state JSON.
+
+The harness prints each criterion result and exits 0 only on a PASS verdict.
