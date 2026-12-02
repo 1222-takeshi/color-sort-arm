@@ -15,7 +15,9 @@ import time
 import tty
 
 SERVO_IDS = set(range(1, 7))
-TIMEOUT = 30
+TIMEOUT = 60  # harness limit only (the C1-C5 criteria are unchanged):
+# with arrival waiting, a synthetic sort takes ~29 s at the
+# emulator's 600 steps/s, so 30 s left almost no margin
 
 
 def read_log(path):
