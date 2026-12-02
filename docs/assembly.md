@@ -22,11 +22,15 @@ Do this while the servos are still loose - IDs are much harder to
 fix once the bus is stacked inside the frame. Procedure details and
 safety limits: docs/servo_bringup.md. Summary:
 
-0. Sort the six servos by gear spec first, per the SO-101 BOM /
-   purchase record - the joints do not all use the same gearing,
-   and an ID written to the wrong-spec servo puts the wrong servo
-   on the joint. Also clear the adapter gate in docs/wiring.md
-   (UART side confirmed 3.3 V) before the first connection.
+0. Verify all six servos are the same spec first: the SO-101
+   FOLLOWER uses six identical STS3215-C001 (7.4 V, 1:345 gearing)
+   - the mixed ratios (1:191 / 1:147, C044 / C046) belong to the
+   LEADER arm and must not be in this set. Check the model marking
+   on every unit; a C044/C046/C018 unit goes back, it is not
+   assigned an ID. (This corrects an earlier draft of this step
+   that imported the leader's mix.) Also clear the adapter gate in
+   docs/wiring.md (UART side confirmed 3.3 V) before the first
+   connection.
 1. Connect ONE servo to the adapter (bench PSU 7.40 V, ~1 A limit).
 2. PING the factory default ID (1), then assign the joint's ID
    (LOCK=0 -> write ID -> LOCK=1 -> PING the new ID to verify).
@@ -36,13 +40,13 @@ safety limits: docs/servo_bringup.md. Summary:
 4. Label the servo body with its ID and joint name (tape + marker).
 5. Repeat for all six, one at a time, and fill in the record:
 
-| ID | Joint | Gear spec (per SO-101 BOM) | Labelled | Verified by PING |
+| ID | Joint | Spec (all joints: C001, 7.4 V, 1:345) | Labelled | Verified by PING |
 |---|---|---|---|---|
-| 1 | base | | | |
-| 2 | shoulder | | | |
-| 3 | elbow | | | |
-| 4 | wrist pitch | | | |
-| 5 | wrist roll | | | |
+| 1 | base | marking checked: | | |
+| 2 | shoulder | marking checked: | | |
+| 3 | elbow | marking checked: | | |
+| 4 | wrist pitch | marking checked: | | |
+| 5 | wrist roll | marking checked: | | |
 | 6 | gripper | | | |
 
 ## Phase B: frame assembly
@@ -98,6 +102,12 @@ Under_arm -> elbow -> Upper_arm -> wrist pitch (Wrist_Roll_Pitch)
    flexing it (docs/esp32cam_case.md print package step 3).
 4. Case into the holder pocket; confirm the lens barrel protrudes
    through the holder window and the case sits flush.
+5. With the power cable routed through the notch (the as-used
+   state, not bare on the bench), swing the mount by hand through
+   the full pan and tilt ranges: the cable must not pull, pinch or
+   limit travel at either end, and the case must not foul the pole
+   or the tilt arm. Interference found here is a case/holder
+   revision item, not something to force.
 
 ## Phase D: wiring and handoff
 

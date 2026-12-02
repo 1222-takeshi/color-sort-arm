@@ -88,6 +88,25 @@ live in firmware/pan_tilt (host-tested).
 | Data | Wi-Fi only: /capture for the host program, /stream for viewing (firmware/esp32cam) |
 | Cable exit | through the case's right-side notch (docs/esp32cam_case.md); leave a service loop so the tilt axis does not pull the cable at its limits |
 
+## Untethered power budget for #8 (draft, 2026-12-02)
+
+The bench phases run on the bench PSU. The #8 end state replaces
+it with the 12 V adapter + HW-0047 buck converter; that chain is
+NOT covered by the #2 bench gates, so its budget is tracked here
+and closed before #8 integration:
+
+| Item | Value | Status |
+|---|---|---|
+| 12 V adapter output | 12 V / 5 A (60 W) | per the purchase plan; confirm the nameplate at #8 |
+| HW-0047 buck rating | TBD | read the board marking when its location is confirmed (deferred item) |
+| Rail target | 7.40 V at the adapter input, set unloaded | same rule as the bench PSU |
+| Servo draw, 6 axes typical | TBD | measure during #2 (bench PSU current readout at the load test) |
+| Servo draw, worst case | TBD | sum of per-servo stall draw from the C001 datasheet, checked against the buck rating with >= 30% headroom |
+| Transient behavior | TBD | at #8: far-end voltage during the same 30 s 3-axis load as #2, run on the untethered chain; the #2 voltage gates apply unchanged |
+
+Until every TBD is measured, the untethered chain is not used for
+motion - bench PSU only.
+
 ## Pre-power checklist
 
 Applies before the FIRST power-on of every new configuration, not
