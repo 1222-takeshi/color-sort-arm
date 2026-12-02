@@ -115,6 +115,7 @@ void Sts3215ArmDriver::waitForArrival(const std::vector<int>& ids,
   bool moved = false;
   std::deque<std::pair<std::chrono::steady_clock::time_point, double>> recent;
   for (;;) {
+    if (interrupted_ && interrupted_()) throw InterruptedError();
     const ArmState state = readState();
     const auto now = std::chrono::steady_clock::now();
     std::string lagging;

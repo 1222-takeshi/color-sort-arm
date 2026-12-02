@@ -15,7 +15,6 @@
 //     run; continuous capture is not implemented.
 //   - Driver: a real ArmDriver implementation (to be added when the
 //     hardware arrives).
-#include <array>
 #include <cstring>
 #include <iostream>
 #include <map>
@@ -25,10 +24,11 @@
 #include <vector>
 
 #include "app/arm_driver.h"
+#include "app/interrupt.h"
 #include "app/serial_transport.h"
+#include "app/sort_sequence.h"
 #include "app/sts3215_driver.h"
 #include "core/calibration.h"
-#include "core/ik.h"
 #include "vision/detection.h"
 
 #ifdef COLOR_SORT_WITH_OPENCV
@@ -50,82 +50,6 @@
 #endif
 
 namespace {
-
-// Sequence parameters (provisional; tune on the real hardware/layout).
-constexpr double kGraspZ = 20.0;        // gripper tip height when grasping [mm]
-constexpr double kApproachLift = 60.0;  // extra height above a target [mm]
-constexpr double kPlaceZ = 45.0;        // tip height when placing [mm]
-constexpr double kToolDown = -90.0;     // tool pitch for pick/place [degrees]
-
-// Placement spots per color, work-plane coordinates [mm].
-const std::map<std::string, std::array<double, 3>>& placePoses() {
-  static const std::map<std::string, std::array<double, 3>> kPoses = {
-      {"red", {140.0, -90.0, kPlaceZ}},
-      {"blue", {140.0, 90.0, kPlaceZ}},
-      {"green", {110.0, -110.0, kPlaceZ}},
-      {"yellow", {110.0, 110.0, kPlaceZ}},
-  };
-  return kPoses;
-}
-
-// Move the tip to a position (tool pointing straight down).
-// Throws arm::UnreachableError if the target cannot be reached.
-void moveTo(arm::ArmDriver& driver, double x, double y, double z) {
-  const arm::JointAngles angles = arm::solveIk(x, y, z, kToolDown);
-  driver.moveJoints(angles);
-}
-
-// Pick one object and carry it to the placement spot for its color.
-// Returns true on success.
-bool pickAndPlace(arm::ArmDriver& driver, const std::string& label,
-                  const std::pair<double, double>& world_xy) {
-  const auto it = placePoses().find(label);
-  if (it == placePoses().end()) {
-    std::cerr << "warning: no placement spot defined for color: " << label
-              << "\n";
-    return false;
-  }
-  const double x = world_xy.first;
-  const double y = world_xy.second;
-  const auto& place = it->second;
-  try {
-    // Pick: above -> open -> descend -> grasp -> lift.
-    moveTo(driver, x, y, kGraspZ + kApproachLift);
-    driver.setGripper(1.0);
-    moveTo(driver, x, y, kGraspZ);
-    driver.setGripper(0.0);
-    moveTo(driver, x, y, kGraspZ + kApproachLift);
-    // Place: above the spot -> descend -> release -> retreat.
-    moveTo(driver, place[0], place[1], place[2] + kApproachLift);
-    moveTo(driver, place[0], place[1], place[2]);
-    driver.setGripper(1.0);
-    moveTo(driver, place[0], place[1], place[2] + kApproachLift);
-  } catch (const arm::UnreachableError& e) {
-    std::cerr << "warning: unreachable, skipping (" << label << " @ " << x
-              << ", " << y << "): " << e.what() << "\n";
-    return false;
-  }
-  std::cout << "done: " << label << " from (" << x << ", " << y
-            << ") to its placement spot\n";
-  return true;
-}
-
-// Run the sorting for one set of detections; returns the number of
-// objects processed.
-int runSorting(const std::vector<arm::Detection>& detections,
-               const arm::PlaneCalibration& calib, arm::ArmDriver& driver) {
-  std::cout << detections.size() << " object(s) detected\n";
-  int done = 0;
-  for (const arm::Detection& det : detections) {
-    const std::pair<double, double> world_xy =
-        calib.pixelToWorld(det.centroid_px.x, det.centroid_px.y);
-    std::cout << "detected: " << det.label << " @ px(" << det.centroid_px.x
-              << ", " << det.centroid_px.y << ") -> mm(" << world_xy.first
-              << ", " << world_xy.second << ")\n";
-    if (pickAndPlace(driver, det.label, world_xy)) ++done;
-  }
-  return done;
-}
 
 // --- Synthetic scene for dry runs -------------------------------------
 // The camera is assumed to view the work area x: 80..280, y: -100..100
@@ -458,6 +382,7 @@ int main(int argc, char** argv) {
     return 1;
   }
 
+  arm::installInterruptHandler();
   // Without --port this is a dry run on the stub driver. With --port,
   // the real STS3215 driver talks to the bus on that device.
   std::unique_ptr<arm::ByteTransport> transport;
@@ -468,11 +393,23 @@ int main(int argc, char** argv) {
       driver = std::make_unique<arm::StubArmDriver>();
     } else {
       transport = std::make_unique<arm::SerialTransport>(port);
-      driver = std::make_unique<arm::Sts3215ArmDriver>(*transport);
+      driver = std::make_unique<arm::Sts3215ArmDriver>(
+          *transport, 2.0, 6000, 20, arm::interruptRequested);
     }
     driver->connect();
-    done = runSorting(detections, calib, *driver);
+    done = arm::runSorting(detections, calib, *driver);
     driver->disconnect();
+  } catch (const arm::InterruptedError&) {
+    // Ctrl-C: torque off if possible, then exit 130.
+    if (driver && !port.empty()) {
+      try {
+        driver->disconnect();
+      } catch (...) {
+        // Nothing more to do; the exit status says it all.
+      }
+    }
+    std::cerr << "interrupted\n";
+    return 130;
   } catch (const std::exception& e) {
     // Do not leave torque on against an obstruction. The stub has no
     // torque, so it is left alone.
