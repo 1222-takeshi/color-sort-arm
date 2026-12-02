@@ -85,6 +85,24 @@ Print pocket-critical parts one at a time; the rest may be batched
 per bed where the slicer layout allows. Record actual time and
 filament per part in the step-2 table as printing proceeds.
 
+Record each part as it comes off the printer - the step-2.5 first
+print (Motor_holder_SO101_Base) is the gate for the rest of the
+set: if its servo pocket does not fit the real servo, stop and fix
+the print settings before printing anything else.
+
+| Part | Pocket / hole fit vs the real part | Fasteners (screw / insert) fit | Slicer profile used | Verdict (pass / reprint) |
+|---|---|---|---|---|
+| Motor_holder_SO101_Base (test print / gate) | | | | |
+| Motor_holder_SO101_Wrist | | | | |
+| Base | | | | |
+| WaveShare_Mounting_Plate_SO101 | | | | |
+| Rotation_Pitch | | | | |
+| Under_arm | | | | |
+| Upper_arm | | | | |
+| Wrist_Roll_Pitch | | | | |
+| Wrist_Roll_Follower | | | | |
+| Moving_Jaw | | | | |
+
 ## Step 3: pre-print readiness
 
 - [ ] Filament on hand covers the total estimate from step 2, plus
