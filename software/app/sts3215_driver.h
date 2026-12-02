@@ -21,9 +21,12 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
+#include <utility>
 #include <vector>
 
 #include "app/arm_driver.h"
+#include "app/interrupt.h"
 #include "proto/sts3215.h"
 
 namespace arm {
@@ -41,14 +44,18 @@ class ByteTransport {
 
 class Sts3215ArmDriver : public ArmDriver {
  public:
-  // The last three arguments bound the arrival wait after each goal.
+  // The first three optional arguments bound the arrival wait after
+  // each goal. `interrupted` is polled during that wait; when it returns
+  // true the wait throws InterruptedError (default: never).
   explicit Sts3215ArmDriver(ByteTransport& transport,
                             double tolerance_deg = 2.0, int timeout_ms = 6000,
-                            int poll_ms = 20)
+                            int poll_ms = 20,
+                            std::function<bool()> interrupted = nullptr)
       : transport_(transport),
         tolerance_deg_(tolerance_deg),
         move_timeout_ms_(timeout_ms),
-        poll_ms_(poll_ms) {}
+        poll_ms_(poll_ms),
+        interrupted_(std::move(interrupted)) {}
 
   // Per-joint center offsets [degrees], indexed by servo ID - 1.
   // Filled in from the #4 calibration; defaults are all zero.
@@ -87,6 +94,7 @@ class Sts3215ArmDriver : public ArmDriver {
   double tolerance_deg_;
   int move_timeout_ms_;
   int poll_ms_;
+  std::function<bool()> interrupted_;
   std::array<double, 6> centers_{};
   std::array<int, 6> goals_{2048, 2048, 2048, 2048, 2048, 2048};
   bool connected_ = false;

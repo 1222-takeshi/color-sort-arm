@@ -30,7 +30,8 @@ target_include_directories(arm_proto PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(arm_proto PRIVATE -Wall -Wextra)
 
 # Driver boundary (stub implementation).
-add_library(arm_app app/arm_driver.cpp app/sts3215_driver.cpp)
+add_library(arm_app app/arm_driver.cpp app/sts3215_driver.cpp
+            app/sort_sequence.cpp)
 if(UNIX)
   target_sources(arm_app PRIVATE app/serial_transport.cpp)
 endif()
@@ -63,3 +64,8 @@ add_executable(driver_tests tests/test_driver.cpp)
 target_link_libraries(driver_tests PRIVATE arm_app arm_proto)
 target_compile_options(driver_tests PRIVATE -Wall -Wextra)
 add_test(NAME driver_tests COMMAND driver_tests)
+
+add_executable(sequence_tests tests/test_sequence.cpp)
+target_link_libraries(sequence_tests PRIVATE arm_app)
+target_compile_options(sequence_tests PRIVATE -Wall -Wextra)
+add_test(NAME sequence_tests COMMAND sequence_tests)

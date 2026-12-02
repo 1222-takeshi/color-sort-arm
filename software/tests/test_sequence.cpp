@@ -1,0 +1,151 @@
+// Tests for the sort sequence (pick/place command order) using a
+// RecordingDriver that logs every ArmDriver call in order.
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "app/sort_sequence.h"
+
+namespace {
+int g_checks = 0;
+int g_failures = 0;
+void report(bool ok, const char* expr, int line) {
+  ++g_checks;
+  if (!ok) {
+    ++g_failures;
+    std::printf("FAIL (line %d): %s\n", line, expr);
+  }
+}
+#define CHECK(cond) report(static_cast<bool>(cond), #cond, __LINE__)
+
+struct Call {
+  std::string kind;  // "moveJoints", "setGripper", ...
+  arm::JointAngles angles;
+  double value = 0.0;
+};
+
+class RecordingDriver : public arm::ArmDriver {
+ public:
+  std::vector<Call> calls;
+  void connect() override { calls.push_back({"connect", {}, 0}); }
+  void disconnect() override { calls.push_back({"disconnect", {}, 0}); }
+  void moveJoints(const arm::JointAngles& a) override {
+    calls.push_back({"moveJoints", a, 0});
+  }
+  void setWristRoll(double v) override { calls.push_back({"setWristRoll", {}, v}); }
+  void setGripper(double v) override { calls.push_back({"setGripper", {}, v}); }
+  arm::ArmState readState() override { return arm::ArmState(); }
+};
+
+// Expected call pattern for one full pick-and-place.
+const char* kFullSequence[] = {"moveJoints", "setGripper", "moveJoints",
+                               "setGripper", "moveJoints", "moveJoints",
+                               "moveJoints", "setGripper", "moveJoints"};
+const double kGripperValues[] = {1.0, 0.0, 1.0};
+
+bool isFullSequence(const std::vector<Call>& calls, size_t offset) {
+  if (calls.size() < offset + 9) return false;
+  int g = 0;
+  for (size_t i = 0; i < 9; ++i) {
+    const Call& c = calls[offset + i];
+    if (c.kind != kFullSequence[i]) return false;
+    if (c.kind == "setGripper" && c.value != kGripperValues[g++]) return false;
+  }
+  return true;
+}
+
+// Same synthetic geometry as main.cpp: work area x 80..280, y -100..100.
+arm::PlaneCalibration makeCalib() {
+  return arm::PlaneCalibration::compute(
+      {{40.0, 440.0}, {600.0, 440.0}, {600.0, 40.0}, {40.0, 40.0}},
+      {{80.0, -100.0}, {280.0, -100.0}, {280.0, 100.0}, {80.0, 100.0}});
+}
+
+arm::Detection detectionAt(const arm::PlaneCalibration& calib,
+                           const std::string& label, double x, double y) {
+  const auto px = calib.worldToPixel(x, y);
+  arm::Detection det;
+  det.label = label;
+  det.centroid_px = {px.first, px.second};
+  det.area_px = 1500.0;
+  det.bbox = {0, 0, 44, 44};
+  return det;
+}
+
+void testOneObjectOrder() {
+  RecordingDriver d;
+  CHECK(arm::pickAndPlace(d, "red", {170.0, -40.0}));
+  CHECK(d.calls.size() == 9);
+  CHECK(isFullSequence(d.calls, 0));
+  // Approach and descend share x/y; the lift returns to the approach.
+  CHECK(d.calls[0].angles.shoulder != d.calls[2].angles.shoulder);
+  CHECK(std::fabs(d.calls[0].angles.base - d.calls[2].angles.base) < 1e-9);
+  CHECK(std::fabs(d.calls[0].angles.elbow - d.calls[4].angles.elbow) < 1e-9);
+  // Place approach and retreat are the same pose.
+  CHECK(std::fabs(d.calls[5].angles.shoulder - d.calls[8].angles.shoulder) < 1e-9);
+}
+
+void testUnknownColor() {
+  RecordingDriver d;
+  CHECK(!arm::pickAndPlace(d, "purple", {170.0, -40.0}));
+  CHECK(d.calls.empty());
+}
+
+void testUnreachable() {
+  RecordingDriver d;
+  CHECK(!arm::pickAndPlace(d, "red", {600.0, 0.0}));
+  CHECK(d.calls.empty());
+  // Through the loop: skipped, not counted, and the next object still runs.
+  const auto calib = makeCalib();
+  std::vector<arm::Detection> dets = {detectionAt(calib, "red", 600.0, 0.0),
+                                      detectionAt(calib, "blue", 185.0, 25.0)};
+  RecordingDriver d2;
+  CHECK(arm::runSorting(dets, calib, d2) == 1);
+  CHECK(d2.calls.size() == 9);
+}
+
+void testTwoObjectsInOrder() {
+  const auto calib = makeCalib();
+  std::vector<arm::Detection> dets = {detectionAt(calib, "red", 170.0, -40.0),
+                                      detectionAt(calib, "blue", 185.0, 25.0)};
+  RecordingDriver d;
+  CHECK(arm::runSorting(dets, calib, d) == 2);
+  CHECK(d.calls.size() == 18);
+  CHECK(isFullSequence(d.calls, 0));
+  CHECK(isFullSequence(d.calls, 9));
+  // Order: the second sequence picks the second object (different base).
+  CHECK(std::fabs(d.calls[0].angles.base - d.calls[9].angles.base) > 1.0);
+  // Red's place spot is on the -y side, blue's on +y.
+  CHECK(d.calls[5].angles.base < d.calls[14].angles.base);
+}
+
+void testInterrupt() {
+  const auto calib = makeCalib();
+  std::vector<arm::Detection> dets = {detectionAt(calib, "red", 170.0, -40.0)};
+  arm::clearInterrupt();
+  arm::requestInterrupt();
+  RecordingDriver d;
+  bool thrown = false;
+  try {
+    arm::runSorting(dets, calib, d);
+  } catch (const arm::InterruptedError&) {
+    thrown = true;
+  }
+  arm::clearInterrupt();
+  CHECK(thrown);
+  CHECK(d.calls.empty());
+}
+}  // namespace
+
+int main() {
+  testOneObjectOrder();
+  testUnknownColor();
+  testUnreachable();
+  testTwoObjectsInOrder();
+  testInterrupt();
+  std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
+  if (g_failures == 0) std::printf("ALL TESTS PASSED\n");
+  return g_failures == 0 ? 0 : 1;
+}
