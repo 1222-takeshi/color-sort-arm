@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-Formal ESP32-CAM case generator (CadQuery) - DRAFT, parameters first.
+Formal ESP32-CAM case generator (CadQuery). Design frozen 2026-12-04
+(decisions in docs/esp32cam_case.md).
 
 Two printable parts that drop into the pan-tilt holder v3 pocket
 (cad/pan_tilt.py): a front shell (lens aperture, LED window, side
