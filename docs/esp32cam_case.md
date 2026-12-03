@@ -101,12 +101,21 @@ Material: PETG recommended (see Cooling), PLA acceptable.
 Model volumes (solid, before slicing): front shell 10.6 cm3,
 back cover 4.8 cm3.
 
-## Open points for the owner's confirmation
+## Decisions (PM, 2026-12-04 - design frozen)
 
-1. Back cover fixing: screws (current design, M2 self-tap x4) or a
-   snap fit?
-2. Cable exit on the right side, as the current wiring - OK?
-3. Optional direct-mount bosses - wanted (ENABLE_BOSSES), or leave
-   off (default)?
+Decided on the PM side under the standing policy that routine
+design choices do not wait for the owner; only the print itself
+still needs the owner's approval.
+
+1. Back cover fixing: **screws** (the current design, M2 x 6 x4).
+   A snap fit is tolerance-sensitive across printers and wears
+   with repeated microSD access; screws are reversible and
+   already designed.
+2. Cable exit: **right side** (the current design), matching the
+   holder and pole layout in docs/assembly.md.
+3. Direct-mount bosses: **not adopted** (ENABLE_BOSSES stays off).
+   The holder is the mount; bosses would also break the designed
+   seating depth in the holder pocket.
 4. Board thickness (1.6 mm) and the corner-ledge assumption are
-   verified at the first test fit (print package step 2).
+   verified at the first test fit (print package step 2) - this
+   one is a measurement, not a decision.
