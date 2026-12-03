@@ -55,10 +55,11 @@ total depth 12.6 mm:
 - Depth stack (front to back): front wall 2.5 / front clear 4.0
   (camera FPC socket) / board 1.6 / back clear 2.5 (microSD side) /
   back plate 2.0.
-- microSD access: remove the back cover (4 screws). A tool-less
-  side slot was not designed because the board's back side has not
-  been photographed; if that is wanted, a back-side photo is the
-  input needed.
+- microSD access: remove the back cover (4 screws) - decided
+  closed. A tool-less side slot is out of scope: the board's back
+  side has never been photographed, so it is not designed in;
+  it would only be revisited on an explicit request (input: a
+  back-side photo of the board).
 - Cooling: bottom intake -> top exhaust chimney path plus the back
   vents. For continuous streaming, PETG is recommended over PLA
   (an ESP32-CAM under load can approach PLA's glass transition);
@@ -88,11 +89,13 @@ Print order and checks, once printing is approved:
    If it differs from 36 x 39 x 1.6 by more than 0.5 mm, adjust
    PCB_W / PCB_H / PCB_T in cad/esp32cam_case.py and regenerate
    before printing anything.
-2. Print 20_case_front and the holder v3 (cad/pan_tilt.py) first;
+2. Print from the STL exports (the STEP files keep the unrotated
+   design frame for CAD use). Print 20_case_front and the holder
+   v3 (cad/pan_tilt.py) first;
    test-fit the board in the shell and the case in the holder;
    confirm the lens barrel protrudes through the aperture and the
    LED window roughly aligns.
-3. Print 21_case_back; close the case with M2 x 6 screws x4;
+3. Print 21_case_back (STL); close the case with M2 x 6 screws x4;
    confirm the pads hold the board without flexing it.
 4. Print the tilt arm v2 and pole segments; assemble the mount per
    docs/pan_tilt_user_tasks.md.
@@ -101,11 +104,12 @@ Material: PETG recommended (see Cooling), PLA acceptable.
 Model volumes (solid, before slicing): front shell 10.6 cm3,
 back cover 4.8 cm3.
 
-## Decisions (PM, 2026-12-04 - design frozen)
+## Decisions (2026-12-04 - design frozen)
 
-Decided on the PM side under the standing policy that routine
-design choices do not wait for the owner; only the print itself
-still needs the owner's approval.
+Decided by the PM under the standing policy that routine design
+choices do not wait for the owner, and approved by the owner the
+same day (screws / right side / no bosses, as below). Only the
+print itself still needs the owner's go-ahead.
 
 1. Back cover fixing: **screws** (the current design, M2 x 6 x4).
    A snap fit is tolerance-sensitive across printers and wears
