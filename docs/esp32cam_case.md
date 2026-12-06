@@ -101,6 +101,29 @@ Print order and checks, once printing is approved:
 Material: PETG recommended for the as-used (continuous) case -
 see Materials below for the reasoning; PLA acceptable under the
 conditions stated there.
+
+FlashPrint settings (Adventurer 3, 0.4 mm nozzle) - the estimates
+below assume exactly these:
+
+| Setting | Front shell / back cover |
+|---|---|
+| Material | PETG (PLA alternative: nozzle 205 C, bed 55 C) |
+| Nozzle / bed | 240 C / 80 C |
+| Layer height | 0.2 mm |
+| Shells (perimeters) | 3 (about 1.2 mm wall) |
+| Top / bottom solid layers | 4 / 4 (0.8 mm) |
+| Infill | 20 %, grid (the parts are mostly wall; infill is minor) |
+| Orientation | as exported in the STL (front shell front-face down, back cover outer-face down) |
+| Supports | none (vents and the notch are short bridges by design) |
+| Brim / raft | none / none (large flat contact faces) |
+| Print speed | 50 mm/s nominal (40 mm/s outer wall) |
+
+Estimates on these settings (solid volumes 10.6 + 4.8 = 15.4 cm3;
+effective extrusion 3.0 mm3/s including travel, the standing
+assumption for these print packages): filament about 20 g PETG
+(1.27 g/cm3), about 6.4 m; time about 1.4 h for both parts;
+material + electricity about 65 yen. Slicer numbers will differ;
+these are planning figures.
 Model volumes (solid, before slicing): front shell 10.6 cm3,
 back cover 4.8 cm3.
 
