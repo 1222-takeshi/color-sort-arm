@@ -1,190 +1,216 @@
 # -*- coding: utf-8 -*-
 """
-Dimensioned drawing for the ESP32-CAM case (docs/esp32cam_case.md).
+Exploded-view figure for the ESP32-CAM case (docs/esp32cam_case.md).
 
-Generates docs/esp32cam_case_drawing.html from the SAME constants as
-cad/esp32cam_case.py, at one true scale for every element, so the
-board (36 x 39 mm) and the case (46 x 49 mm) appear in their real
-proportion, overlapped. The previous hand-made drawing showed only
-the case outline (and a stale 11 mm aperture label), which made the
-board look far smaller than it is; the owner could not judge the
-design from it (review, 2026-12-06). Never edit the HTML by hand -
-regenerate it here.
+Owner review (2026-12-06, two rounds): flat drawings - even at true
+scale with the board overlapped - "distort understanding". The
+figure therefore shows SHAPE AND ASSEMBLY instead: an exploded 3D
+view rendered from the real generated geometry (front shell and
+back cover STLs from cad/esp32cam_case.py) with the board between
+them, separated along the assembly axis. Dimensions are carried by
+the numeric table in the HTML and in docs/esp32cam_case.md, not by
+the figure.
 
-Run with the CadQuery venv python (it imports esp32cam_case for the
-constants):  python cad/esp32cam_case_drawing.py
+Outputs:
+  docs/esp32cam_case_exploded.png  (the figure)
+  docs/esp32cam_case_drawing.html  (figure + numeric table)
+
+Run:  python cad/esp32cam_case.py        (regenerate the STLs)
+      python cad/esp32cam_case_drawing.py
 """
+import base64
 import os
+import struct
 import sys
 
+import numpy as np
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import esp32cam_case as C  # noqa: E402  (constants only; no export run)
+import esp32cam_case as C  # noqa: E402  (constants only)
 
-S = 8.0  # px per mm, identical for both views
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
-                   "docs", "esp32cam_case_drawing.html")
+HERE = os.path.dirname(os.path.abspath(__file__))
+STL_DIR = os.path.join(HERE, "out_esp32cam_case")
+DOCS = os.path.join(HERE, "..", "docs")
+PNG_OUT = os.path.join(DOCS, "esp32cam_case_exploded.png")
+HTML_OUT = os.path.join(DOCS, "esp32cam_case_drawing.html")
 
-
-def front_view(ox, oy):
-    """Front view: case outline with the board overlapped inside.
-    SVG y grows downward; case coords (x right, z up) map as
-    px = ox + x*S, py = oy + (OUTER_H - z)*S."""
-    def X(x): return ox + x * S
-    def Y(z): return oy + (C.OUTER_H - z) * S
-    e = []
-    # board first (filled), then pocket, then the case on top
-    e.append(f'<rect x="{X(C.PCB_X):.1f}" y="{Y(C.PCB_Y + C.PCB_H):.1f}" '
-             f'width="{C.PCB_W * S:.1f}" height="{C.PCB_H * S:.1f}" class="pcb"/>')
-    e.append(f'<rect x="{X(C.PCB_X - C.CLEAR):.1f}" '
-             f'y="{Y(C.PCB_Y + C.PCB_H + C.CLEAR):.1f}" '
-             f'width="{(C.PCB_W + 2 * C.CLEAR) * S:.1f}" '
-             f'height="{(C.PCB_H + 2 * C.CLEAR) * S:.1f}" class="dash"/>')
-    # camera module on the board (barrel ~9.5 mm) at the lens center
-    e.append(f'<rect x="{X(C.LENS_X - 4.25):.1f}" y="{Y(C.LENS_Z + 4.25):.1f}" '
-             f'width="{8.5 * S:.1f}" height="{8.5 * S:.1f}" class="module"/>')
-    e.append(f'<circle cx="{X(C.LENS_X):.1f}" cy="{Y(C.LENS_Z):.1f}" '
-             f'r="{4.75 * S:.1f}" class="barrel"/>')
-    # case outline
-    e.append(f'<rect x="{X(0):.1f}" y="{Y(C.OUTER_H):.1f}" '
-             f'width="{C.OUTER_W * S:.1f}" height="{C.OUTER_H * S:.1f}" class="part"/>')
-    # lens aperture (through the front wall)
-    e.append(f'<circle cx="{X(C.LENS_X):.1f}" cy="{Y(C.LENS_Z):.1f}" '
-             f'r="{C.LENS_APERTURE / 2 * S:.1f}" class="hole"/>')
-    # LED window
-    e.append(f'<circle cx="{X(C.LED_X):.1f}" cy="{Y(C.LED_Z):.1f}" '
-             f'r="{C.LED_WIN / 2 * S:.1f}" class="hole"/>')
-    # vents: 3 slots top and bottom (7.5 mm wide, centers 13/23/33)
-    for cxm in (13.0, 23.0, 33.0):
-        for z0 in (C.OUTER_H - 3.4, 1.0):
-            e.append(f'<rect x="{X(cxm - 3.75):.1f}" y="{Y(z0 + 2.4):.1f}" '
-                     f'width="{7.5 * S:.1f}" height="{2.4 * S:.1f}" class="hole"/>')
-    # cable notch on the right wall (z 20..24), open at the back
-    e.append(f'<rect x="{X(C.OUTER_W - 5.5):.1f}" y="{Y(24.0):.1f}" '
-             f'width="{5.5 * S:.1f}" height="{4.0 * S:.1f}" class="hole"/>')
-    # corner screw holes (axis inset from the outer faces)
-    for sx in (C.SCREW_INSET, C.OUTER_W - C.SCREW_INSET):
-        for sz in (C.SCREW_INSET, C.OUTER_H - C.SCREW_INSET):
-            e.append(f'<circle cx="{X(sx):.1f}" cy="{Y(sz):.1f}" '
-                     f'r="{1.1 * S:.1f}" class="hole"/>')
-    # dimensions: overall width / height, board width, side margin
-    e.append(f'<line x1="{X(0):.1f}" y1="{Y(0) + 26:.1f}" x2="{X(C.OUTER_W):.1f}" '
-             f'y2="{Y(0) + 26:.1f}" class="dim"/>')
-    e.append(f'<text x="{X(C.OUTER_W / 2):.1f}" y="{Y(0) + 20:.1f}" class="dtxt">'
-             f'case 46</text>')
-    e.append(f'<line x1="{X(C.PCB_X):.1f}" y1="{Y(0) + 48:.1f}" '
-             f'x2="{X(C.PCB_X + C.PCB_W):.1f}" y2="{Y(0) + 48:.1f}" class="dim2"/>')
-    e.append(f'<text x="{X(C.PCB_X + C.PCB_W / 2):.1f}" y="{Y(0) + 42:.1f}" '
-             f'class="dtxt2">board 36</text>')
-    e.append(f'<line x1="{X(0) - 24:.1f}" y1="{Y(C.OUTER_H):.1f}" '
-             f'x2="{X(0) - 24:.1f}" y2="{Y(0):.1f}" class="dim"/>')
-    e.append(f'<text x="{X(0) - 30:.1f}" y="{Y(C.OUTER_H / 2):.1f}" class="dtxt" '
-             f'transform="rotate(-90 {X(0) - 30:.1f} {Y(C.OUTER_H / 2):.1f})">49</text>')
-    e.append(f'<line x1="{X(0) - 48:.1f}" y1="{Y(C.PCB_Y + C.PCB_H):.1f}" '
-             f'x2="{X(0) - 48:.1f}" y2="{Y(C.PCB_Y):.1f}" class="dim2"/>')
-    e.append(f'<text x="{X(0) - 54:.1f}" y="{Y(C.PCB_Y + C.PCB_H / 2):.1f}" '
-             f'class="dtxt2" transform="rotate(-90 {X(0) - 54:.1f} '
-             f'{Y(C.PCB_Y + C.PCB_H / 2):.1f})">board 39</text>')
-    # labels
-    e.append(f'<text x="{X(C.LENS_X) + 58:.1f}" y="{Y(C.LENS_Z) - 30:.1f}" '
-             f'class="lbl">lens aperture dia 12</text>')
-    e.append(f'<text x="{X(C.LED_X) + 20:.1f}" y="{Y(C.LED_Z):.1f}" '
-             f'class="lbl">LED window dia 3.5</text>')
-    e.append(f'<text x="{X(C.OUTER_W) + 8:.1f}" y="{Y(22):.1f}" '
-             f'class="lbl">cable notch (right)</text>')
-    e.append(f'<text x="{X(C.PCB_X) + 6:.1f}" y="{Y(C.PCB_Y + 3):.1f}" '
-             f'class="lbl2">PCB 36 x 39 (green), margin 5.0 each side</text>')
-    return "".join(e)
+GAP1 = 30.0   # shell -> board separation along Y (assembly axis)
+GAP2 = 30.0   # board -> back cover separation along Y
 
 
-def section_view(ox, oy):
-    """Side section (depth): the stack drawn to the same scale.
-    Horizontal axis = depth Y (front at left), vertical = height.
-    Per-layer numbers sit above the layers, staggered in two rows;
-    the layer names are in the table below the drawing."""
-    layers = [  # (number label, depth mm, class)
-        ("2.5", C.FRONT_WALL, "part"),
-        ("4.0", C.FRONT_CLEAR, "clear"),
-        ("1.6", C.PCB_T, "pcb"),
-        ("2.5", C.BACK_CLEAR, "clear"),
-        ("2.0", C.BACK_WALL, "part"),
-    ]
-    e = []
-    x = ox
-    h = C.OUTER_H * S
-    for i, (label, d, cls) in enumerate(layers):
-        w = d * S
-        e.append(f'<rect x="{x:.1f}" y="{oy:.1f}" width="{w:.1f}" '
-                 f'height="{h:.1f}" class="{cls}"/>')
-        ly = oy - 44 if i % 2 == 0 else oy - 30
-        e.append(f'<text x="{x + w / 2:.1f}" y="{ly:.1f}" '
-                 f'class="dtxt2">{label}</text>')
-        x += w
-    total = C.OUTER_D * S
-    e.append(f'<line x1="{ox:.1f}" y1="{oy - 58:.1f}" x2="{ox + total:.1f}" '
-             f'y2="{oy - 58:.1f}" class="dim"/>')
-    e.append(f'<text x="{ox + total / 2:.1f}" y="{oy - 64:.1f}" '
-             f'class="dtxt">total depth 12.6</text>')
-    e.append(f'<text x="{ox + total + 14:.1f}" y="{oy + 20:.1f}" class="lbl">'
-             f'side section, front at left:</text>')
-    e.append(f'<text x="{ox + total + 14:.1f}" y="{oy + 38:.1f}" class="lbl">'
-             f'front wall / front clear / PCB (green) /</text>')
-    e.append(f'<text x="{ox + total + 14:.1f}" y="{oy + 56:.1f}" class="lbl">'
-             f'back clear / back plate</text>')
-    return "".join(e)
+def load_stl(path):
+    """Binary STL -> (N,3,3) triangles in the DESIGN frame.
+    The exported STLs are rotated into print orientation; rotate
+    back (+90 deg about X for the cover, -90 for the shell) so both
+    parts share the design frame (front face Y=0, up = +Z)."""
+    with open(path, "rb") as f:
+        data = f.read()
+    n = struct.unpack("<I", data[80:84])[0]
+    tris = np.zeros((n, 3, 3))
+    off = 84
+    for i in range(n):
+        vals = struct.unpack("<12fH", data[off:off + 50])
+        tris[i] = np.array(vals[3:12]).reshape(3, 3)
+        off += 50
+    return tris
 
 
-def main():
-    w_front = C.OUTER_W * S
-    html = f"""<!DOCTYPE html>
+def rot_x(tris, deg):
+    t = np.radians(deg)
+    R = np.array([[1, 0, 0],
+                  [0, np.cos(t), -np.sin(t)],
+                  [0, np.sin(t), np.cos(t)]])
+    return tris @ R.T
+
+
+def box(x0, y0, z0, dx, dy, dz):
+    """Axis-aligned box as 12 triangles."""
+    x1, y1, z1 = x0 + dx, y0 + dy, z0 + dz
+    v = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0),
+         (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
+    faces = [(0, 1, 2), (0, 2, 3), (4, 6, 5), (4, 7, 6),
+             (0, 4, 5), (0, 5, 1), (2, 6, 7), (2, 7, 3),
+             (1, 5, 6), (1, 6, 2), (0, 3, 7), (0, 7, 4)]
+    return np.array([[v[a], v[b], v[c]] for a, b, c in faces], dtype=float)
+
+
+def board_tris():
+    """The measured board as a simple solid: PCB + camera module +
+    lens barrel on the front, microSD cage hint on the back.
+    Schematic in bulk only - the case geometry is the real STL."""
+    parts = [box(C.PCB_X, C.Y_BOARD_FRONT, C.PCB_Y,
+                 C.PCB_W, C.PCB_T, C.PCB_H)]
+    # camera module (front face of the board, y = board front - 4)
+    parts.append(box(C.LENS_X - 4.25, C.Y_BOARD_FRONT - 4.0, C.LENS_Z - 4.25,
+                     8.5, 4.0, 8.5))
+    # lens barrel: short cylinder along Y at the lens center
+    seg = 20
+    r, y0, y1 = 4.75, C.Y_BOARD_FRONT - 6.5, C.Y_BOARD_FRONT - 4.0
+    cyl = []
+    for i in range(seg):
+        a0 = 2 * np.pi * i / seg
+        a1 = 2 * np.pi * (i + 1) / seg
+        p = lambda a, y: (C.LENS_X + r * np.cos(a), y, C.LENS_Z + r * np.sin(a))  # noqa: E731
+        cyl.append([p(a0, y0), p(a1, y0), p(a1, y1)])
+        cyl.append([p(a0, y0), p(a1, y1), p(a0, y1)])
+    parts.append(np.array(cyl))
+    # microSD cage on the back (why the back has clearance)
+    parts.append(box(C.PCB_X + 10.0, C.Y_BOARD_BACK, C.PCB_Y + C.PCB_H - 15.0,
+                     13.0, 1.8, 14.0))
+    return np.concatenate(parts)
+
+
+def render():
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib import font_manager
+    from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+
+    for name in ("Noto Sans CJK JP", "Noto Sans CJK SC", "DejaVu Sans"):
+        if any(name in f.name for f in font_manager.fontManager.ttflist):
+            plt.rcParams["font.family"] = name
+            break
+
+    shell = rot_x(load_stl(os.path.join(STL_DIR, "20_case_front.stl")), -90)
+    cover = rot_x(load_stl(os.path.join(STL_DIR, "21_case_back.stl")), 90)
+    # the STL exports are also translated (zmin -> 0); re-place both
+    # parts in the design frame by their known extents:
+    shell[:, :, 2] -= shell[:, :, 2].min()          # z: 0..49 already up
+    shell[:, :, 1] -= shell[:, :, 1].min()          # y: 0..10.6
+    cover[:, :, 2] -= cover[:, :, 2].min()
+    cover[:, :, 1] -= cover[:, :, 1].min()
+    cover[:, :, 1] += (C.OUTER_D - C.BACK_WALL - 2.3)  # pads reach y 8.3..
+    board = board_tris()
+
+    board_e = board.copy(); board_e[:, :, 1] += GAP1
+    cover_e = cover.copy(); cover_e[:, :, 1] += GAP1 + GAP2
+
+    fig = plt.figure(figsize=(11, 7.5))
+    ax = fig.add_subplot(111, projection="3d")
+
+    def shade(tris, base):
+        n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+        ln = np.linalg.norm(n, axis=1, keepdims=True)
+        ln[ln == 0] = 1
+        n = n / ln
+        light = np.array([0.4, -0.6, 0.75])
+        light = light / np.linalg.norm(light)
+        f = 0.55 + 0.45 * np.abs(n @ light)
+        cols = np.array(base)[None, :] * f[:, None]
+        return Poly3DCollection(tris, facecolors=cols,
+                                edgecolors="none", linewidths=0)
+
+    ax.add_collection3d(shade(shell, (0.62, 0.72, 0.86)))
+    ax.add_collection3d(shade(board_e, (0.45, 0.75, 0.45)))
+    ax.add_collection3d(shade(cover_e, (0.80, 0.83, 0.90)))
+
+    # assembly axis arrows on the right side, spanning the gaps
+    for y_from, y_to in ((C.SHELL_D + 2, C.Y_BOARD_FRONT + GAP1 - 2),
+                         (C.Y_BOARD_BACK + GAP1 + 2,
+                          C.OUTER_D + GAP1 + GAP2 - 2.3 - 2)):
+        ax.quiver(C.OUTER_W + 7, y_from, C.OUTER_H / 2, 0, y_to - y_from, 0,
+                  color="#c0392b", arrow_length_ratio=0.18, linewidth=1.8)
+
+    ax.text(2, -6, 58, "① 前面シェル", fontsize=13, color="#24507a")
+    ax.text(2, C.Y_BOARD_FRONT + GAP1 - 4, 58, "② 基板（ESP32-CAM）",
+            fontsize=13, color="#2e7d32")
+    ax.text(2, C.OUTER_D + GAP1 + GAP2 - 8, 58, "③ 裏蓋（ねじ止め）",
+            fontsize=13, color="#24507a")
+    fig.text(0.5, 0.015, "組み立て順： ①に②を落とし込み、③をねじ止め（矢印は組み立て方向）",
+             ha="center", fontsize=11.5, color="#c0392b")
+
+    ax.set_xlim(0, C.OUTER_W)
+    ax.set_ylim(-8, C.OUTER_D + GAP1 + GAP2 + 4)
+    ax.set_zlim(0, C.OUTER_H)
+    ax.set_box_aspect((C.OUTER_W, C.OUTER_D + GAP1 + GAP2 + 12, C.OUTER_H))
+    ax.view_init(elev=18, azim=-38)
+    ax.set_axis_off()
+    fig.tight_layout()
+    fig.savefig(PNG_OUT, dpi=150, bbox_inches="tight")
+    print("wrote", PNG_OUT, os.path.getsize(PNG_OUT), "bytes")
+
+
+def html():
+    with open(PNG_OUT, "rb") as f:
+        b64 = base64.b64encode(f.read()).decode()
+    page = f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<title>ESP32-CAM formal case - true-scale dimensioned drawing</title>
+<title>ESP32-CAM formal case - exploded view and dimensions</title>
 <style>
  body {{ font-family: sans-serif; margin: 24px; color: #222; }}
- .part {{ fill: rgba(238,243,248,0.55); stroke: #24507a; stroke-width: 2; }}
- .clear {{ fill: #f7f7f7; stroke: #24507a; stroke-width: 1.5; }}
- .pcb {{ fill: #bfe3c0; stroke: #2e7d32; stroke-width: 2; }}
- .module {{ fill: #9db8d2; stroke: #24507a; stroke-width: 1.5; }}
- .barrel {{ fill: #333; }}
- .hole {{ fill: #fff; stroke: #24507a; stroke-width: 1.5; }}
- .dash {{ fill: none; stroke: #2e7d32; stroke-dasharray: 5 4; stroke-width: 1.2; }}
- .dim {{ stroke: #c0392b; stroke-width: 1.2; }}
- .dim2 {{ stroke: #2e7d32; stroke-width: 1.2; }}
- .dtxt {{ fill: #c0392b; font-size: 13px; text-anchor: middle; }}
- .dtxt2 {{ fill: #2e7d32; font-size: 13px; text-anchor: middle; }}
- .lbl {{ fill: #24507a; font-size: 12px; }}
- .lbl2 {{ fill: #2e7d32; font-size: 11.5px; }}
- .lbl2v {{ fill: #555; font-size: 10.5px; text-anchor: middle; }}
  table {{ border-collapse: collapse; margin-top: 12px; }}
  td, th {{ border: 1px solid #bbb; padding: 4px 10px; font-size: 13px; }}
+ img {{ max-width: 100%; }}
 </style></head><body>
-<h2>ESP32-CAM formal case - true-scale drawing (design frozen 2026-12-04)</h2>
-<p>Front view and side section at one identical scale. The green board
-(36 x 39 mm, measured) is drawn inside the case outline (46 x 49 mm) at
-its real position - 5.0 mm margin on every side - so the proportion is
-exactly as built. This drawing is generated from the design constants
-(cad/esp32cam_case_drawing.py); the earlier hand-made version showed
-only the case and is superseded.</p>
-<svg width="{int(w_front + 330)}" height="1010">
-{front_view(90, 40)}
-{section_view(90, 580)}
-</svg>
-<p>Scale bar: <svg width="{int(10 * S) + 2}" height="10">
-<rect x="1" y="2" width="{int(10 * S)}" height="6" fill="#222"/></svg> = 10 mm</p>
+<h2>ESP32-CAM formal case - exploded view (design frozen 2026-12-04)</h2>
+<p>The case in assembly order, rendered from the generated geometry:
+front shell, the measured board, and the screw-on back cover,
+separated along the assembly axis. The figure shows shape and
+assembly only; all dimensions are in the table below (flat drawings
+were retired after the owner's review - they distorted the
+proportion).</p>
+<img src="data:image/png;base64,{b64}" alt="exploded view of the case">
 <table>
 <tr><th>Item</th><th>Value</th></tr>
 <tr><td>Case outer</td><td>46 x 49 x 12.6 mm</td></tr>
-<tr><td>Board (measured)</td><td>36 x 39 x 1.6 mm, margin 5.0 mm per side</td></tr>
-<tr><td>Lens aperture</td><td>dia 12 mm at (20.6, 12.9) from the case corner</td></tr>
-<tr><td>Depth stack</td><td>2.5 / 4.0 / 1.6 (board) / 2.5 / 2.0 = 12.6 mm</td></tr>
+<tr><td>Board (measured)</td><td>36 x 39 x 1.6 mm, 5.0 mm margin per side</td></tr>
+<tr><td>Lens aperture</td><td>dia 12 mm, at (20.6, 12.9) mm from the case corner</td></tr>
+<tr><td>LED window</td><td>dia 3.5 mm (approximate position)</td></tr>
+<tr><td>Depth stack</td><td>front wall 2.5 / front clear 4.0 / board 1.6 /
+back clear 2.5 / back plate 2.0 = 12.6 mm</td></tr>
+<tr><td>Cable exit</td><td>right-side notch, open at the back rim</td></tr>
+<tr><td>Back cover</td><td>4x M2 x 6 screws; corner clamping pads</td></tr>
 <tr><td>Material</td><td>PETG recommended for continuous use (heat - see
-docs/esp32cam_case.md); PLA acceptable for intermittent use</td></tr>
+docs/esp32cam_case.md Materials); PLA acceptable for intermittent use</td></tr>
 </table>
 </body></html>
 """
-    with open(OUT, "w") as f:
-        f.write(html)
-    print("wrote", OUT, len(html), "bytes")
+    with open(HTML_OUT, "w") as f:
+        f.write(page)
+    print("wrote", HTML_OUT, len(page), "bytes")
 
 
 if __name__ == "__main__":
-    main()
+    render()
+    html()
