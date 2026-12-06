@@ -61,9 +61,7 @@ total depth 12.6 mm:
   it would only be revisited on an explicit request (input: a
   back-side photo of the board).
 - Cooling: bottom intake -> top exhaust chimney path plus the back
-  vents. For continuous streaming, PETG is recommended over PLA
-  (an ESP32-CAM under load can approach PLA's glass transition);
-  PLA is fine for intermittent use.
+  vents. Material choice interacts with the heat - see Materials.
 
 ## Generation verified (CadQuery 2.8.0, point probes)
 
@@ -100,9 +98,33 @@ Print order and checks, once printing is approved:
 4. Print the tilt arm v2 and pole segments; assemble the mount per
    docs/pan_tilt_user_tasks.md.
 
-Material: PETG recommended (see Cooling), PLA acceptable.
+Material: PETG recommended for the as-used (continuous) case -
+see Materials below for the reasoning; PLA acceptable under the
+conditions stated there.
 Model volumes (solid, before slicing): front shell 10.6 cm3,
 back cover 4.8 cm3.
+
+## Materials: why PETG is recommended (and when PLA is fine)
+
+The ESP32-CAM runs warm under load: with the camera streaming over
+Wi-Fi, the board and the air inside a closed case heat up, and the
+case wall near the board can approach 50-60 degC in continuous use.
+
+- PLA's glass transition is about 60 degC. Near it, PLA softens
+  and creeps under sustained load - here that load is real: the
+  back-cover screws, the corner ledges and the clamping pads all
+  hold the board by pressure. A PLA case in continuous streaming
+  service can slowly warp, loosening the board and shifting the
+  camera pose the calibration depends on.
+- PETG's glass transition is about 80 degC, which keeps a working
+  margin at the same temperatures, and it is less brittle than PLA
+  around the M2 screw pilots.
+- PLA is acceptable if the camera is used intermittently (bench
+  checks, short captures) and the case is allowed to cool between
+  sessions; check the fit again after any long hot run.
+
+This is a risk-margin recommendation, not a hard requirement: the
+owner's call at print time, with the caliper check unchanged.
 
 ## Decisions (2026-12-04 - design frozen)
 
