@@ -115,7 +115,7 @@ def j1_holder(design):
     for (x, y) in [(30, 25), (-30, 25), (30, -25), (-30, -25)]:
         cut_hole_z(c, x, y, 1.7)
     # ブロックはフランジ上面 (z=4) から
-    sk_blk = servo_block(c, 4)
+    servo_block(c, 4)
     return c
 
 

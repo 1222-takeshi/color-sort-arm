@@ -15,7 +15,6 @@ Stdlib only. Usage: interrupt_check.py --bin path/to/color_sort
 
 import argparse
 from contextlib import ExitStack
-import os
 from pathlib import Path
 import signal
 import subprocess
