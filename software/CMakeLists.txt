@@ -48,6 +48,11 @@ if(OpenCV_FOUND)
   target_compile_definitions(color_sort PRIVATE COLOR_SORT_WITH_OPENCV)
 endif()
 
+# Driver for the geometric aiming harness.
+add_executable(aim_demo EXCLUDE_FROM_ALL ../tools/aim_harness/aim_demo.cpp)
+target_link_libraries(aim_demo PRIVATE arm_core)
+target_compile_options(aim_demo PRIVATE -Wall -Wextra)
+
 # Unit tests (no external dependencies).
 enable_testing()
 add_executable(arm_tests tests/test_core.cpp)
