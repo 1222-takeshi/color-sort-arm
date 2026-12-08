@@ -7,8 +7,8 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-# Dependency-free core library (ik + calibration).
-add_library(arm_core core/ik.cpp core/calibration.cpp)
+# Dependency-free core library.
+add_library(arm_core core/ik.cpp core/calibration.cpp core/aim.cpp)
 target_include_directories(arm_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(arm_core PRIVATE -Wall -Wextra)
 
