@@ -1,7 +1,10 @@
 #include "vision/color_detector.h"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
+#include <tuple>
+#include <unordered_set>
 
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
@@ -18,6 +21,46 @@ std::vector<Detection> detectColors(const cv::Mat& frame_bgr,
                                     double min_area_px) {
   if (frame_bgr.empty()) {
     throw std::invalid_argument("empty frame passed to detectColors");
+  }
+  if (frame_bgr.dims != 2 || frame_bgr.type() != CV_8UC3) {
+    throw std::invalid_argument("detectColors requires a 2D CV_8UC3 BGR frame");
+  }
+  if (!std::isfinite(min_area_px) || min_area_px <= 0.0) {
+    throw std::invalid_argument("min_area_px must be finite and positive");
+  }
+  if (colors.empty()) {
+    throw std::invalid_argument("color list must contain at least one color");
+  }
+
+  std::unordered_set<std::string> labels;
+  constexpr int kMaxHsv[] = {179, 255, 255};
+  constexpr const char* kChannels[] = {"H", "S", "V"};
+  for (const ColorRange& color : colors) {
+    if (color.name.empty()) {
+      throw std::invalid_argument("empty color label");
+    }
+    if (!labels.insert(color.name).second) {
+      throw std::invalid_argument("duplicate color label: " + color.name);
+    }
+    if (color.ranges.empty()) {
+      throw std::invalid_argument("no HSV intervals for color: " + color.name);
+    }
+    for (const HsvRange& range : color.ranges) {
+      for (int channel = 0; channel < 3; ++channel) {
+        const int lower = range.lower[channel];
+        const int upper = range.upper[channel];
+        if (lower < 0 || lower > kMaxHsv[channel] ||
+            upper < 0 || upper > kMaxHsv[channel]) {
+          throw std::invalid_argument(color.name + ": " + kChannels[channel] +
+                                      " bounds out of range (0-" +
+                                      std::to_string(kMaxHsv[channel]) + ")");
+        }
+        if (lower > upper) {
+          throw std::invalid_argument(color.name + ": " + kChannels[channel] +
+                                      " lower exceeds upper");
+        }
+      }
+    }
   }
 
   cv::Mat hsv;
@@ -57,9 +100,14 @@ std::vector<Detection> detectColors(const cv::Mat& frame_bgr,
     }
   }
 
+  const auto sort_key = [](const Detection& det) {
+    return std::tie(det.label, det.centroid_px.x, det.centroid_px.y,
+                    det.bbox.x, det.bbox.y, det.bbox.w, det.bbox.h);
+  };
   std::sort(detections.begin(), detections.end(),
-            [](const Detection& a, const Detection& b) {
-              return a.area_px > b.area_px;
+            [&](const Detection& a, const Detection& b) {
+              if (a.area_px != b.area_px) return a.area_px > b.area_px;
+              return sort_key(a) < sort_key(b);
             });
   return detections;
 }
