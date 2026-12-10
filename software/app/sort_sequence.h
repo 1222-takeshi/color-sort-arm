@@ -1,11 +1,12 @@
 // The color-sort sequence: IK -> driver commands for each detected
 // object. Depends only on the ArmDriver interface.
 //
-// Interrupts: the flag in app/interrupt.h is checked before each object
-// and between the pick and place phases; when set, arm::InterruptedError
-// is thrown (the caller owns the shutdown).
+// Interrupts: the flag in app/interrupt.h is checked before each cycle,
+// before each object and between the pick and place phases; when set,
+// arm::InterruptedError is thrown (the caller owns the shutdown).
 #pragma once
 
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -30,5 +31,16 @@ bool pickAndPlace(ArmDriver& driver, const std::string& label,
 int runSorting(const std::vector<Detection>& detections,
                const PlaneCalibration& calib, ArmDriver& driver,
                const ArmParams& params = kDefaultParams);
+
+// Returns the detections currently in view.
+using DetectionProvider = std::function<std::vector<Detection>()>;
+
+// Run a fixed number of cycles, each sorting a new set of detections from
+// the provider; returns the total number of objects processed. Throws
+// std::invalid_argument if cycles <= 0, InterruptedError, and whatever
+// the provider throws.
+int runSortingCycles(int cycles, const DetectionProvider& provider,
+                     const PlaneCalibration& calib, ArmDriver& driver,
+                     const ArmParams& params = kDefaultParams);
 
 }  // namespace arm

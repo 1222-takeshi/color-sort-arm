@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -171,6 +172,109 @@ void testInterrupt() {
   CHECK(thrown);
   CHECK(d.calls.empty());
 }
+
+void testCyclesUseFreshDetections() {
+  const auto calib = makeCalib();
+  const std::vector<std::vector<arm::Detection>> frames = {
+      {detectionAt(calib, "red", 170.0, -40.0),
+       detectionAt(calib, "blue", 185.0, 25.0)},
+      {},
+      {detectionAt(calib, "blue", 185.0, 25.0)}};
+  size_t fetched = 0;
+  RecordingDriver d;
+  CHECK(arm::runSortingCycles(3, [&] { return frames.at(fetched++); }, calib,
+                              d) == 3);
+  CHECK(fetched == 3);
+  CHECK(d.calls.size() == 27);
+  CHECK(isFullSequence(d.calls, 18));
+  // The last cycle picked its own detection, not the first frame's.
+  CHECK(std::fabs(d.calls[18].angles.base - d.calls[9].angles.base) < 1e-9);
+  CHECK(std::fabs(d.calls[18].angles.base - d.calls[0].angles.base) > 1.0);
+}
+
+void testInvalidCycleCount() {
+  for (int cycles : {0, -1, std::numeric_limits<int>::min()}) {
+    int fetched = 0;
+    RecordingDriver d;
+    bool thrown = false;
+    try {
+      arm::runSortingCycles(
+          cycles,
+          [&] {
+            ++fetched;
+            return std::vector<arm::Detection>();
+          },
+          makeCalib(), d);
+    } catch (const std::invalid_argument&) {
+      thrown = true;
+    }
+    CHECK(thrown);
+    CHECK(fetched == 0);
+    CHECK(d.calls.empty());
+  }
+}
+
+void testProviderErrorPropagates() {
+  const auto calib = makeCalib();
+  int fetched = 0;
+  RecordingDriver d;
+  std::string error;
+  try {
+    arm::runSortingCycles(
+        3,
+        [&]() -> std::vector<arm::Detection> {
+          if (++fetched == 2) throw std::runtime_error("capture failed");
+          return {detectionAt(calib, "red", 170.0, -40.0)};
+        },
+        calib, d);
+  } catch (const std::runtime_error& e) {
+    error = e.what();
+  }
+  CHECK(error == "capture failed");
+  CHECK(fetched == 2);
+  CHECK(d.calls.size() == 9);
+}
+
+void testInterruptBetweenCycles() {
+  // The first capture requests an interrupt and sees nothing, so only the
+  // check before the second cycle can stop the loop.
+  int fetched = 0;
+  RecordingDriver d;
+  bool thrown = false;
+  arm::clearInterrupt();
+  try {
+    arm::runSortingCycles(
+        3,
+        [&] {
+          ++fetched;
+          arm::requestInterrupt();
+          return std::vector<arm::Detection>();
+        },
+        makeCalib(), d);
+  } catch (const arm::InterruptedError&) {
+    thrown = true;
+  }
+  CHECK(thrown);
+  CHECK(fetched == 1);
+
+  // Already interrupted: nothing is captured at all.
+  thrown = false;
+  try {
+    arm::runSortingCycles(
+        1,
+        [&] {
+          ++fetched;
+          return std::vector<arm::Detection>();
+        },
+        makeCalib(), d);
+  } catch (const arm::InterruptedError&) {
+    thrown = true;
+  }
+  arm::clearInterrupt();
+  CHECK(thrown);
+  CHECK(fetched == 1);
+  CHECK(d.calls.empty());
+}
 }  // namespace
 
 int main() {
@@ -181,6 +285,10 @@ int main() {
   testTwoObjectsInOrder();
   testCustomArmParams();
   testInterrupt();
+  testCyclesUseFreshDetections();
+  testInvalidCycleCount();
+  testProviderErrorPropagates();
+  testInterruptBetweenCycles();
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   if (g_failures == 0) std::printf("ALL TESTS PASSED\n");
   return g_failures == 0 ? 0 : 1;

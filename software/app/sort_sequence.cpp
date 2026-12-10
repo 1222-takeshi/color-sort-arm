@@ -105,4 +105,16 @@ int runSorting(const std::vector<Detection>& detections,
   return done;
 }
 
+int runSortingCycles(int cycles, const DetectionProvider& provider,
+                     const PlaneCalibration& calib, ArmDriver& driver,
+                     const ArmParams& params) {
+  if (cycles <= 0) throw std::invalid_argument("cycles must be positive");
+  int done = 0;
+  for (int i = 0; i < cycles; ++i) {
+    if (interruptRequested()) throw InterruptedError();
+    done += runSorting(provider(), calib, driver, params);
+  }
+  return done;
+}
+
 }  // namespace arm
