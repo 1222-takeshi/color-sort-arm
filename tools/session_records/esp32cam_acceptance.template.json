@@ -1,0 +1,115 @@
+{
+  "schema": "esp32cam_acceptance",
+  "schema_version": 1,
+  "session": {
+    "date": null, "firmware_git_hash": null, "host_software_git_hash": null,
+    "supply_used": null, "pins_under_load_v": null, "notes": ""
+  },
+  "preconditions": {
+    "own_regulated_5v_supply": null,
+    "firmware_flashed": null,
+    "host_and_camera_same_wifi": null,
+    "board_in_printed_case_on_pan_tilt_holder": null,
+    "asymmetric_marker_placed": null,
+    "expected_framesize": "VGA"
+  },
+  "a_bring_up": {
+    "status": {"http_status": null, "framesize": null},
+    "capture": {
+      "http_status": null, "width_px": null, "height_px": null, "mean_brightness": null,
+      "decodes_at_expected_dimensions": null,
+      "neither_uniformly_dark_nor_blown_out": null,
+      "marker_orientation_correct": null,
+      "no_gross_color_corruption": null
+    },
+    "problem_step": null,
+    "notes": ""
+  },
+  "b_reliability": {
+    "attempts": null,
+    "successes": null,
+    "error_counts": {"http_503": null, "timeout": null, "undecodable": null},
+    "hang_observed": null,
+    "longest_response_s": null,
+    "uptime_before_ms": null,
+    "uptime_after_ms": null,
+    "notes": ""
+  },
+  "c_reconnect": {
+    "drop_duration_s": null,
+    "recovery_s": null,
+    "recovered_without_power_cycle": null,
+    "ip_before": null,
+    "ip_after": null,
+    "uptime_before_ms": null,
+    "uptime_after_ms": null,
+    "uptime_kept_increasing": null,
+    "notes": ""
+  },
+  "d_stale_frame": {
+    "reference_mean_brightness": null,
+    "covered_mean_brightness": null,
+    "uncovered_mean_brightness": null,
+    "covered_frame_dark": null,
+    "uncovered_frame_matches_live_scene": null,
+    "notes": ""
+  },
+  "e_detection": {
+    "lamps_on": null,
+    "daylight": null,
+    "objects": [
+      {"label": "red", "marked_x_mm": null, "marked_y_mm": null},
+      {"label": "green", "marked_x_mm": null, "marked_y_mm": null},
+      {"label": "blue", "marked_x_mm": null, "marked_y_mm": null},
+      {"label": "yellow", "marked_x_mm": null, "marked_y_mm": null}
+    ],
+    "initial_run_set": {
+      "correct_counts": {"red": null, "green": null, "blue": null, "yellow": null},
+      "false_positive_count": null,
+      "empty_workspace_object_count": null,
+      "notes": ""
+    },
+    "tuning_performed": null,
+    "frozen_repeat": {
+      "correct_counts": {"red": null, "green": null, "blue": null, "yellow": null},
+      "false_positive_count": null,
+      "empty_workspace_object_count": null,
+      "notes": ""
+    },
+    "final_hsv_ranges": null,
+    "notes": ""
+  },
+  "f_calibration": {
+    "calibration_file": null,
+    "pole_segment_count": null,
+    "pan_angle_deg": null,
+    "tilt_angle_deg": null,
+    "framesize": null,
+    "check_points": [
+      {
+        "id": "check_1", "measured_x_mm": null, "measured_y_mm": null,
+        "reported_x_mm": null, "reported_y_mm": null, "notes": ""
+      },
+      {
+        "id": "check_2", "measured_x_mm": null, "measured_y_mm": null,
+        "reported_x_mm": null, "reported_y_mm": null, "notes": ""
+      },
+      {
+        "id": "check_3", "measured_x_mm": null, "measured_y_mm": null,
+        "reported_x_mm": null, "reported_y_mm": null, "notes": ""
+      },
+      {
+        "id": "check_4", "measured_x_mm": null, "measured_y_mm": null,
+        "reported_x_mm": null, "reported_y_mm": null, "notes": ""
+      }
+    ],
+    "notes": ""
+  },
+  "attachments": {
+    "a_capture_file": null,
+    "d_reference_frame_file": null,
+    "d_covered_frame_file": null,
+    "d_uncovered_frame_file": null
+  },
+  "notes": ""
+}
