@@ -1,6 +1,6 @@
 {
   "schema": "bench_session_1",
-  "schema_version": 1,
+  "schema_version": 2,
   "session": {
     "date": null,
     "host_software_git_hash": null,
@@ -21,6 +21,7 @@
       "c001_7_4v_marking": null, "default_id_ping": null,
       "hand_turn_readback_smooth": null, "commanded_motion_observed": null,
       "goal_position_ticks": null, "readback_position_ticks": null,
+      "readback_within_few_ticks": null,
       "plus_20_deg_direction": null, "assigned_id_ping": null, "old_id_silent": null,
       "center_marked": null, "labelled": null, "notes": ""
     },
@@ -29,6 +30,7 @@
       "c001_7_4v_marking": null, "default_id_ping": null,
       "hand_turn_readback_smooth": null, "commanded_motion_observed": null,
       "goal_position_ticks": null, "readback_position_ticks": null,
+      "readback_within_few_ticks": null,
       "plus_20_deg_direction": null, "assigned_id_ping": null, "old_id_silent": null,
       "center_marked": null, "labelled": null, "notes": ""
     },
@@ -37,6 +39,7 @@
       "c001_7_4v_marking": null, "default_id_ping": null,
       "hand_turn_readback_smooth": null, "commanded_motion_observed": null,
       "goal_position_ticks": null, "readback_position_ticks": null,
+      "readback_within_few_ticks": null,
       "plus_20_deg_direction": null, "assigned_id_ping": null, "old_id_silent": null,
       "center_marked": null, "labelled": null, "notes": ""
     },
@@ -45,6 +48,7 @@
       "c001_7_4v_marking": null, "default_id_ping": null,
       "hand_turn_readback_smooth": null, "commanded_motion_observed": null,
       "goal_position_ticks": null, "readback_position_ticks": null,
+      "readback_within_few_ticks": null,
       "plus_20_deg_direction": null, "assigned_id_ping": null, "old_id_silent": null,
       "center_marked": null, "labelled": null, "notes": ""
     },
@@ -53,6 +57,7 @@
       "c001_7_4v_marking": null, "default_id_ping": null,
       "hand_turn_readback_smooth": null, "commanded_motion_observed": null,
       "goal_position_ticks": null, "readback_position_ticks": null,
+      "readback_within_few_ticks": null,
       "plus_20_deg_direction": null, "assigned_id_ping": null, "old_id_silent": null,
       "center_marked": null, "labelled": null, "notes": ""
     },
@@ -61,6 +66,7 @@
       "c001_7_4v_marking": null, "default_id_ping": null,
       "hand_turn_readback_smooth": null, "commanded_motion_observed": null,
       "goal_position_ticks": null, "readback_position_ticks": null,
+      "readback_within_few_ticks": null,
       "plus_20_deg_direction": null, "assigned_id_ping": null, "old_id_silent": null,
       "center_marked": null, "labelled": null, "notes": ""
     }

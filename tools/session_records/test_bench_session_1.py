@@ -28,7 +28,7 @@ class BenchSessionTemplateTest(unittest.TestCase):
         self.assertIs(type(self.record["schema_version"]), int)
         self.assertEqual(self.record, {
             "schema": "bench_session_1",
-            "schema_version": 1,
+            "schema_version": 2,
             "session": blank("date host_software_git_hash bridge_firmware_git_hash", notes=""),
             "prerequisites": blank(
                 "adapter_3v3_confirmed adapter_mode psu_unloaded_v polarity_confirmed "
@@ -38,6 +38,7 @@ class BenchSessionTemplateTest(unittest.TestCase):
                 blank(
                     "c001_7_4v_marking default_id_ping hand_turn_readback_smooth "
                     "commanded_motion_observed goal_position_ticks readback_position_ticks "
+                    "readback_within_few_ticks "
                     "plus_20_deg_direction assigned_id_ping old_id_silent center_marked labelled",
                     id=servo_id, joint=joint, notes="",
                 )

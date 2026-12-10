@@ -1,7 +1,7 @@
 # Bench session 1 record
 
 Copy [the template](bench_session_1.template.json) for each session. Keep
-`schema` as `"bench_session_1"`, `schema_version` as the integer `1`, and
+`schema` as `"bench_session_1"`, `schema_version` as the integer `2`, and
 the six servo entries in ID order.
 
 Record raw measured values and explicit observations. Never hand-enter
@@ -21,7 +21,7 @@ criteria. See [bench session 1](../../docs/bench_session_1.md),
 | --- | --- |
 | `session` | Session date as `YYYY-MM-DD`, Git hashes of the host software and flashed bridge firmware, and session metadata notes. |
 | `prerequisites` | Adapter UART logic confirmed at 3.3 V, mode jumper set to `"uart"` or `"not_present"` if there is no jumper, unloaded bench PSU terminal voltage, polarity confirmation, single-servo current limit, and whether the bridge Pico was both flashed and labelled. |
-| `servos` | IDs 1–6 map to base, shoulder, elbow, wrist_pitch, wrist_roll, and gripper. Record whether the C001 and 7.4 V markings were present, the default-ID PING answered, hand-turn readback was smooth, and commanded motion was observed. Enter the goal and read-back positions in ticks for the default-ID move. Record `"CW"` or `"CCW"` for +20 degrees viewed from the shaft front. Record whether the assigned ID answered, the old ID was silent, center was paint-marked, and the body was labelled. When the assigned ID is still 1, leave `old_id_silent` null and explain in the servo notes. |
+| `servos` | IDs 1–6 map to base, shoulder, elbow, wrist_pitch, wrist_roll, and gripper. Record whether the C001 and 7.4 V markings were present, the default-ID PING answered, hand-turn readback was smooth, and commanded motion was observed. Enter the goal and read-back positions in ticks for the default-ID move. Record the operator’s observation in `readback_within_few_ticks`. Record `"CW"` or `"CCW"` for +20 degrees viewed from the shaft front. Record whether the assigned ID answered, the old ID was silent, center was paint-marked, and the body was labelled. When the assigned ID is still 1, leave `old_id_silent` null and explain in the servo notes. |
 | `full_bus` | List the IDs that answered PING, record whether SYNC_READ returned six sane responses, and enter the checksum error count. |
 | `power` | Use `"bench_psu"` or `"buck_chain"` for the source. Record the no-load setpoint at A (source terminals) and no-load voltage at B (last servo connector). The current-limit settings and constant-current observation apply to the bench PSU. Leave those fields null where inapplicable and explain in the power notes. |
 | `power` (load) | Record actual duration and joint names in `load_axes`, minimum B voltage, responding PING IDs before and after, whether any servo reset, lost PING response count, whether the voltage error bit was seen in the post-test read, and whether the PSU entered constant-current mode. Record the A voltages at start and end for drift, and whether the post-load heat check found all connectors and cables clear. |
