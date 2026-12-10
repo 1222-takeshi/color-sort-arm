@@ -12,34 +12,47 @@ from grade_calibration_first_motion import grade, grade_calibration
 TEMPLATE = Path(__file__).with_name("calibration_first_motion.template.json")
 
 
+def passing_record():
+    record = json.loads(TEMPLATE.read_text(encoding="utf-8"))
+    prereq = record["prerequisites"]
+    prereq.update(dict.fromkeys(prereq, True), supply_used="PSU|bench\n")
+    assembly = record["assembly_verification"]
+    assembly.update(dict.fromkeys(assembly, True), unknown_horn_joints=[])
+    links = record["link_measurements"]
+    links.update(dict.fromkeys(links, 100), shoulder_offset_mm=-1)
+    for joint in record["joint_calibration"]:
+        joint.update(reference_pose_steps=2048, recheck_deg=0)
+        if "sign_flip" in joint:
+            joint["sign_flip"] = False
+    record["gripper"].update(
+        closed_steps=4095, open_steps=0, tracks_fractions_without_stalling=True,
+    )
+    camera = record["camera_calibration"]
+    camera["calibration_file"] = "plane|file\n"
+    for marker in camera["markers"][:4]:
+        marker.update(world_x_mm=0, world_y_mm=0, pixel_u=0, pixel_v=0, residual_mm=2)
+    motion = record["first_motion"]
+    motion.update(
+        ping_ids=[6, 5, 4, 3, 2, 1], positions_plausible=True, positions_stable=True,
+        holds_without_sagging_buzzing_or_drifting=True,
+        combined_reference_pose_observation="path|private\n", stop_events=[],
+    )
+    for joint in motion["joints"]:
+        joint.update(goal_deg=10, reached_deg=22, back_ok=True)
+    return record
+
+
 class CalibrationGraderTest(unittest.TestCase):
     def setUp(self):
-        self.record = json.loads(TEMPLATE.read_text(encoding="utf-8"))
+        self.record = passing_record()
         self.prereq = self.record["prerequisites"]
-        self.prereq.update(dict.fromkeys(self.prereq, True), supply_used="PSU|bench\n")
         self.assembly = self.record["assembly_verification"]
-        self.assembly.update(dict.fromkeys(self.assembly, True), unknown_horn_joints=[])
         self.links = self.record["link_measurements"]
-        self.links.update(dict.fromkeys(self.links, 100), shoulder_offset_mm=-1)
         self.joints = self.record["joint_calibration"]
-        for joint in self.joints:
-            joint.update(reference_pose_steps=2048, recheck_deg=0)
-            if "sign_flip" in joint:
-                joint["sign_flip"] = False
         self.gripper = self.record["gripper"]
-        self.gripper.update(closed_steps=4095, open_steps=0, tracks_fractions_without_stalling=True)
-
         self.camera = self.record["camera_calibration"]
-        self.camera["calibration_file"] = "plane|file\n"
         self.markers = self.camera["markers"]
-        for marker in self.markers[:4]:
-            marker.update(world_x_mm=0, world_y_mm=0, pixel_u=0, pixel_v=0, residual_mm=2)
         self.motion = self.record["first_motion"]
-        self.motion.update(ping_ids=[6, 5, 4, 3, 2, 1], positions_plausible=True,
-                           positions_stable=True, holds_without_sagging_buzzing_or_drifting=True,
-                           combined_reference_pose_observation="path|private\n", stop_events=[])
-        for joint in self.motion["joints"]:
-            joint.update(goal_deg=10, reached_deg=22, back_ok=True)
 
     def test_pass_and_inclusive_boundaries(self):
         self.joints[0].update(reference_pose_steps=0, sign_flip=True, recheck_deg=-2)
