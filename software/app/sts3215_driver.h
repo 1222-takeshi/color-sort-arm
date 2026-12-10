@@ -17,11 +17,14 @@
 //     (position, speed, load), decoded with the sign-magnitude rules.
 // Joint angle <-> step conversion uses angleToSteps() / stepsToAngle()
 // with the per-joint calibration, set from the #4 session record.
+// Gripper open_fraction uses measured endpoints once set via
+// setGripperEndpoints(), otherwise the provisional 0..90 deg mapping.
 #pragma once
 
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -66,6 +69,12 @@ class Sts3215ArmDriver : public ArmDriver {
   // the provisional gripper mapping puts 0 degrees at closed).
   void setCalibration(const std::array<JointCalibration, 6>& calibration);
 
+  // Measured gripper endpoints (raw steps at closed and open), from the #4
+  // range-finding table. Both must be in 0..4095 and distinct; otherwise
+  // throws std::invalid_argument and leaves the driver unchanged. Until
+  // set, setGripper() and readState() use the provisional 0..90 deg map.
+  void setGripperEndpoints(int closed_steps, int open_steps);
+
   void connect() override;
   void disconnect() override;
   void moveJoints(const JointAngles& angles) override;
@@ -99,6 +108,11 @@ class Sts3215ArmDriver : public ArmDriver {
   int poll_ms_;
   std::function<bool()> interrupted_;
   std::array<JointCalibration, 6> calibration_{};
+  struct GripperEndpoints {
+    int closed_steps;
+    int open_steps;
+  };
+  std::optional<GripperEndpoints> gripper_endpoints_;
   std::array<int, 6> goals_{2048, 2048, 2048, 2048, 2048, 2048};
   bool connected_ = false;
   bool torque_on_ = false;
