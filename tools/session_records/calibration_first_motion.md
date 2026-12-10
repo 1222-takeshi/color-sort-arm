@@ -24,3 +24,18 @@ are in pixels. Resolve file paths relative to the directory containing the recor
 | `first_motion` | List the responding servo IDs in `ping_ids`. Record position plausibility, stability across two reads, and the hold observation. Keep the joint rows in the template order and enter the commanded and settled angles, whether the return was OK, and any notes. Describe the whole path of the combined reference-pose move in `combined_reference_pose_observation`. |
 | `first_motion.stop_events` | List objects with `joint` (joint name or `null` if no joint was identified), `observation` (what triggered the stop), and `resolution` (what was done, or `null` if pending). |
 | `arm_params_update_commit`, `attachments`, `notes` | Git hash if ArmParams changed, a list of relative paths to supporting files if attached, and any session-wide notes. |
+
+## Grade a record
+
+Run from the repository root.
+
+```sh
+python3 tools/session_records/grade_calibration_first_motion.py path/to/record.json
+```
+
+The command prints a Markdown table and overall verdict. Exit codes are
+`0` for PASS, `1` for FAIL, `2` for malformed or unreadable input, and
+`3` for INCOMPLETE. A failure takes precedence over an incomplete check.
+The table reports reached minus goal in degrees for operator review.
+Record the combined reference-pose observation and any stop events in the
+JSON. The table reports their recording and resolution status.
