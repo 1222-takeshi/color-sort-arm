@@ -2,6 +2,7 @@
 // RecordingDriver that logs every ArmDriver call in order.
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -106,6 +107,24 @@ void testUnreachable() {
   CHECK(d2.calls.size() == 9);
 }
 
+void testInvalidPickInput() {
+  RecordingDriver d;
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  CHECK(!arm::pickAndPlace(d, "red", {nan, -40.0}));
+  arm::ArmParams params;
+  params.link3 = 0.0;
+  CHECK(!arm::pickAndPlace(d, "red", {170.0, -40.0}, params));
+  CHECK(d.calls.empty());
+
+  const auto calib = makeCalib();
+  auto invalid = detectionAt(calib, "red", 170.0, -40.0);
+  invalid.centroid_px.x = nan;
+  const auto valid = detectionAt(calib, "blue", 185.0, 25.0);
+  CHECK(arm::runSorting({invalid, valid}, calib, d) == 1);
+  CHECK(d.calls.size() == 9);
+  CHECK(isFullSequence(d.calls, 0));
+}
+
 void testTwoObjectsInOrder() {
   const auto calib = makeCalib();
   std::vector<arm::Detection> dets = {detectionAt(calib, "red", 170.0, -40.0),
@@ -155,6 +174,7 @@ void testInterrupt() {
 }  // namespace
 
 int main() {
+  testInvalidPickInput();
   testOneObjectOrder();
   testUnknownColor();
   testUnreachable();

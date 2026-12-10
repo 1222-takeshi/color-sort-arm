@@ -15,6 +15,22 @@ double radToDeg(double rad) { return rad * 180.0 / kPi; }
 
 JointAngles solveIk(double x, double y, double z, double tool_pitch,
                     ElbowMode elbow_mode, const ArmParams& params) {
+  if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
+      !std::isfinite(tool_pitch)) {
+    throw std::invalid_argument(
+        "IK target coordinates and tool pitch must be finite");
+  }
+  if (!std::isfinite(params.link1) || !std::isfinite(params.link2) ||
+      !std::isfinite(params.link3) || !std::isfinite(params.shoulder_z) ||
+      !std::isfinite(params.shoulder_offset)) {
+    throw std::invalid_argument("IK arm parameters must be finite");
+  }
+  if (params.link1 <= 0.0 || params.link2 <= 0.0 || params.link3 <= 0.0 ||
+      params.shoulder_z <= 0.0) {
+    throw std::invalid_argument(
+        "IK link lengths and shoulder_z must be positive");
+  }
+
   const double base = radToDeg(std::atan2(y, x));
   const double r_tip = std::hypot(x, y);
 
@@ -92,6 +108,8 @@ bool isReachable(double x, double y, double z, double tool_pitch,
     solveIk(x, y, z, tool_pitch, ElbowMode::kUp, params);
     return true;
   } catch (const UnreachableError&) {
+    return false;
+  } catch (const std::invalid_argument&) {
     return false;
   }
 }
