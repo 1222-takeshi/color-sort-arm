@@ -1,0 +1,113 @@
+{
+  "schema": "bench_session_1",
+  "schema_version": 1,
+  "session": {
+    "date": null,
+    "host_software_git_hash": null,
+    "bridge_firmware_git_hash": null,
+    "notes": ""
+  },
+  "prerequisites": {
+    "adapter_3v3_confirmed": null,
+    "adapter_mode": null,
+    "psu_unloaded_v": null,
+    "polarity_confirmed": null,
+    "single_servo_current_limit_a": null,
+    "bridge_pico_flashed_and_labelled": null
+  },
+  "servos": [
+    {
+      "id": 1, "joint": "base",
+      "c001_7_4v_marking": null, "default_id_ping": null,
+      "hand_turn_readback_smooth": null, "commanded_motion_observed": null,
+      "goal_position_ticks": null, "readback_position_ticks": null,
+      "plus_20_deg_direction": null, "assigned_id_ping": null, "old_id_silent": null,
+      "center_marked": null, "labelled": null, "notes": ""
+    },
+    {
+      "id": 2, "joint": "shoulder",
+      "c001_7_4v_marking": null, "default_id_ping": null,
+      "hand_turn_readback_smooth": null, "commanded_motion_observed": null,
+      "goal_position_ticks": null, "readback_position_ticks": null,
+      "plus_20_deg_direction": null, "assigned_id_ping": null, "old_id_silent": null,
+      "center_marked": null, "labelled": null, "notes": ""
+    },
+    {
+      "id": 3, "joint": "elbow",
+      "c001_7_4v_marking": null, "default_id_ping": null,
+      "hand_turn_readback_smooth": null, "commanded_motion_observed": null,
+      "goal_position_ticks": null, "readback_position_ticks": null,
+      "plus_20_deg_direction": null, "assigned_id_ping": null, "old_id_silent": null,
+      "center_marked": null, "labelled": null, "notes": ""
+    },
+    {
+      "id": 4, "joint": "wrist_pitch",
+      "c001_7_4v_marking": null, "default_id_ping": null,
+      "hand_turn_readback_smooth": null, "commanded_motion_observed": null,
+      "goal_position_ticks": null, "readback_position_ticks": null,
+      "plus_20_deg_direction": null, "assigned_id_ping": null, "old_id_silent": null,
+      "center_marked": null, "labelled": null, "notes": ""
+    },
+    {
+      "id": 5, "joint": "wrist_roll",
+      "c001_7_4v_marking": null, "default_id_ping": null,
+      "hand_turn_readback_smooth": null, "commanded_motion_observed": null,
+      "goal_position_ticks": null, "readback_position_ticks": null,
+      "plus_20_deg_direction": null, "assigned_id_ping": null, "old_id_silent": null,
+      "center_marked": null, "labelled": null, "notes": ""
+    },
+    {
+      "id": 6, "joint": "gripper",
+      "c001_7_4v_marking": null, "default_id_ping": null,
+      "hand_turn_readback_smooth": null, "commanded_motion_observed": null,
+      "goal_position_ticks": null, "readback_position_ticks": null,
+      "plus_20_deg_direction": null, "assigned_id_ping": null, "old_id_silent": null,
+      "center_marked": null, "labelled": null, "notes": ""
+    }
+  ],
+  "full_bus": {
+    "ping_ids": null,
+    "sync_read_six_sane": null,
+    "checksum_error_count": null,
+    "notes": ""
+  },
+  "power": {
+    "source": null,
+    "source_a_no_load_setpoint_v": null,
+    "current_limit_a": null,
+    "far_end_b_no_load_v": null,
+    "load_duration_s": null,
+    "load_axes": null,
+    "far_end_b_min_under_load_v": null,
+    "ping_ids_before": null,
+    "ping_ids_after": null,
+    "servo_resets_observed": null,
+    "lost_ping_response_count": null,
+    "voltage_error_bit_seen": null,
+    "constant_current_entered": null,
+    "source_a_start_v": null,
+    "source_a_end_v": null,
+    "heat_check_clear": null,
+    "notes": ""
+  },
+  "step_3": {
+    "run": null,
+    "exit_code": null,
+    "wall_time_s": null,
+    "stdout_file": null,
+    "arrival_timeouts": [],
+    "settling_notes": ""
+  },
+  "stop_conditions": {
+    "servo_hot_to_touch": null,
+    "psu_current_limiting_without_commanded_load": null,
+    "voltage_error_outside_load_gate": null,
+    "servo_silent_after_id_write": null,
+    "notes": ""
+  },
+  "attachments": {
+    "phase_a_photo_file": null,
+    "chain_layout_photo_file": null
+  },
+  "notes": ""
+}
