@@ -32,3 +32,17 @@ criteria. See [bench session 1](../../docs/bench_session_1.md),
 For each PING ID list, include only IDs that responded to the check. Use
 `[]` if the check was performed and none responded. Use joint names from
 the servo entries for the load axes and arrival timeouts.
+
+## Grade a record
+
+From the repository root, run:
+
+```sh
+python3 tools/session_records/grade_bench_session_1.py path/to/record.json
+```
+
+The command prints a Markdown table and overall verdict. Exit codes are
+`0` for PASS, `1` for FAIL, `2` for malformed input, and `3` for
+INCOMPLETE. A failure takes precedence over missing observations.
+Version 2 uses the operator's read-back observation and displays the
+absolute tick delta for reference. Step 3 is report-only.
