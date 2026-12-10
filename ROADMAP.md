@@ -21,21 +21,33 @@ merge.
 ## M2 - Assembly and calibration
 
 - [ ] Assemble the arm; LeRobot-style calibration
-- [ ] Measure actual link lengths and update `ArmParams`
+- [ ] Measure actual link lengths for the arm calibration record
 - [x] Calibration and first-motion record and aggregation tooling
+- [x] Convert passing calibration records to JSON and load measured geometry,
+  joint settings, and gripper endpoints in the app with `--arm-calibration`
 
 ## M3 - Real servo driver
 
-- [ ] Pico serial bridge firmware (USB serial <-> bus adapter UART)
-- [ ] Real `ArmDriver` implementation replacing the stub
+- [x] Pico serial bridge firmware (USB serial <-> bus adapter UART), with
+  host tests for the shared ring buffer
+- [x] Real STS3215 `ArmDriver` selectable with `--port`, with fake-transport
+  tests and a serial rehearsal harness using a bus emulator
+- [ ] Pico bridge and driver acceptance on the physical STS3215 bus (#5/#6)
 
 ## M4 - Vision integration
 
-- [ ] ESP32-CAM stream into the main loop
+- [x] ESP32-CAM firmware with JPEG `/capture` and MJPEG `/stream`, and host
+  HTTP capture and detection via `--camera-url` in OpenCV builds
+- [ ] Verify capture and streaming on the real ESP32-CAM
 - [ ] HSV range tuning and workspace calibration on the real setup
 - [x] ESP32-CAM acceptance record and aggregation tooling
+- [x] Host validation harnesses for synthetic vision and pan-tilt aiming
 
 ## M5 - End-to-end sorting
 
-- [ ] Detect -> pick -> place loop running continuously
+- [x] Bounded detect -> pick -> place cycles via `--cycles`, with a new
+  capture request per camera cycle
+- [ ] Detect -> pick -> place loop running continuously on real hardware.
+  Placed objects still in view can be picked again, and the arm retreats
+  above the placement spot without parking between captures.
 - [ ] Grasp verification using servo position/current feedback plus camera
