@@ -1,6 +1,9 @@
 from decimal import Decimal
 import json
 from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 
 import grade_esp32cam_acceptance as grader
@@ -8,7 +11,7 @@ import grade_esp32cam_acceptance as grader
 TEMPLATE = Path(__file__).with_name("esp32cam_acceptance.template.json")
 
 
-class Esp32CamAcceptanceGraderACTest(unittest.TestCase):
+class PassingACRecordTestCase(unittest.TestCase):
     def setUp(self):
         self.record = json.loads(TEMPLATE.read_text(encoding="utf-8"))
         self.record["preconditions"].update(
@@ -34,6 +37,8 @@ class Esp32CamAcceptanceGraderACTest(unittest.TestCase):
             uptime_before_ms=62000, uptime_after_ms=105000, uptime_kept_increasing=True,
         )
 
+
+class Esp32CamAcceptanceGraderACTest(PassingACRecordTestCase):
     def by_check(self, rows):
         return {check: (result, details) for check, result, details in rows}
 
@@ -170,6 +175,147 @@ class Esp32CamAcceptanceGraderACTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     grader.grade_a_to_c(self.record)
                 target[field] = original
+
+
+class Esp32CamAcceptanceGraderTest(PassingACRecordTestCase):
+    def setUp(self):
+        super().setUp()
+        self.stale = self.record["d_stale_frame"]
+        self.stale.update(
+            reference_mean_brightness=120, covered_mean_brightness=3,
+            uncovered_mean_brightness=118, covered_frame_dark=True,
+            uncovered_frame_matches_live_scene=True,
+        )
+        self.detection = self.record["e_detection"]
+        self.detection.update(lamps_on="lamp|one\n", daylight=False, tuning_performed=False)
+        for obj in self.detection["objects"]:
+            obj.update(marked_x_mm=10, marked_y_mm=-20)
+        self.initial = self.detection["initial_run_set"]
+        self.initial.update(false_positive_count=0, empty_workspace_object_count=0)
+        self.counts = self.initial["correct_counts"]
+        self.counts.update(dict.fromkeys(self.counts, 9))
+        self.calibration = self.record["f_calibration"]
+        self.calibration.update(
+            calibration_file="pose|one\n.json", pole_segment_count=1,
+            pan_angle_deg=0, tilt_angle_deg=-15, framesize="VGA",
+        )
+        self.points = self.calibration["check_points"]
+        for point in self.points:
+            point.update(measured_x_mm=0, measured_y_mm=0, reported_x_mm=3, reported_y_mm=4)
+        self.points[0]["id"] = "point|one\n"
+
+    def test_full_pass_and_safe_rows(self):
+        rows, verdict = grader.grade(self.record)
+        self.assertEqual(verdict, "PASS")
+        for row in rows:
+            for cell in row:
+                self.assertNotIn("|", cell)
+                self.assertNotIn("\n", cell)
+
+    def test_failed_observations(self):
+        for target, key, value in (
+            (self.stale, "covered_frame_dark", False),
+            (self.stale, "uncovered_frame_matches_live_scene", False),
+            (self.detection, "lamps_on", " "),
+            (self.counts, "red", 8),
+            (self.initial, "false_positive_count", 1),
+            (self.initial, "empty_workspace_object_count", 1),
+            (self.calibration, "pole_segment_count", 0),
+            (self.calibration, "framesize", "QVGA"),
+            (self.calibration, "check_points", self.points[:3]),
+            (self.points[0], "reported_x_mm", Decimal("3.00000000000000000000000000001")),
+        ):
+            with self.subTest(key=key):
+                original = target[key]
+                target[key] = value
+                self.assertEqual(grader.grade(self.record)[1], "FAIL")
+                target[key] = original
+
+    def test_incomplete_and_precedence(self):
+        self.assertEqual(grader.grade(json.loads(TEMPLATE.read_text()))[1], "INCOMPLETE")
+        del self.stale["covered_mean_brightness"]
+        self.assertEqual(grader.grade(self.record)[1], "INCOMPLETE")
+        self.stale["covered_frame_dark"] = False
+        rows, verdict = grader.grade(self.record)
+        self.assertEqual(verdict, "FAIL")
+        self.assertIn("INCOMPLETE", {result for _, result, _ in rows})
+
+    def test_tuned_run_and_hsv_validation(self):
+        bounds = dict(lower=[0, 0, 0], upper=[179, 255, 255])
+        ranges = {label: [bounds.copy()] for label in self.counts}
+        self.detection.update(
+            tuning_performed=True, final_hsv_ranges=ranges,
+            frozen_repeat=dict(self.initial, correct_counts=self.counts.copy()),
+        )
+        self.counts["red"] = 8
+        rows, verdict = grader.grade(self.record)
+        self.assertEqual(verdict, "PASS")
+        self.assertTrue(any(result == "REPORT ONLY" and "FAIL" in details
+                            for _, result, details in rows))
+        self.counts["red"] = None
+        self.assertEqual(grader.grade(self.record)[1], "INCOMPLETE")
+        self.counts["red"] = 8
+        self.detection["frozen_repeat"]["correct_counts"]["blue"] = 8
+        self.assertEqual(grader.grade(self.record)[1], "FAIL")
+        self.detection["frozen_repeat"]["correct_counts"]["blue"] = 9
+        ranges["red"][0]["upper"] = [180, 255, 255]
+        self.assertEqual(grader.grade(self.record)[1], "FAIL")
+        ranges["red"][0].update(lower=[10, 0, 0], upper=[9, 255, 255])
+        self.assertEqual(grader.grade(self.record)[1], "FAIL")
+        for upper in ([True, 255, 255], [179, 255], "179,255,255"):
+            with self.subTest(upper=upper), self.assertRaises(ValueError):
+                ranges["red"][0]["upper"] = upper
+                grader.grade(self.record)
+        self.detection["final_hsv_ranges"] = None
+        self.assertEqual(grader.grade(self.record)[1], "INCOMPLETE")
+        self.detection["tuning_performed"] = None
+        self.assertEqual(grader.grade(self.record)[1], "INCOMPLETE")
+
+    def test_malformed(self):
+        for target, key, value in (
+            (self.record, "d_stale_frame", []),
+            (self.stale, "covered_mean_brightness", True),
+            (self.stale, "uncovered_mean_brightness", Decimal("Infinity")),
+            (self.detection, "daylight", "false"),
+            (self.detection["objects"][0], "label", "green"),
+            (self.counts, "red", 11),
+            (self.initial, "false_positive_count", -1),
+            (self.points[0], "id", self.points[1]["id"]),
+            (self.points[0], "reported_y_mm", False),
+        ):
+            with self.subTest(key=key):
+                original = target[key]
+                target[key] = value
+                with self.assertRaises(ValueError):
+                    grader.grade(self.record)
+                target[key] = original
+
+    def test_cli(self):
+        success = json.dumps(self.record)
+        just_above = success.replace('"reported_x_mm": 3', '"reported_x_mm": 3.00000000000000000000000000001')
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
+            record_file = Path(directory) / "record.json"
+            for source, code, verdict in (
+                (success, 0, "PASS"),
+                (just_above, 1, "FAIL"),
+                (TEMPLATE.read_text(), 3, "INCOMPLETE"),
+                ('{"key": NaN}', 2, None),
+                ('{"key": 1, "key": 2}', 2, None),
+            ):
+                with self.subTest(code=code, verdict=verdict):
+                    record_file.write_text(source, encoding="utf-8")
+                    result = subprocess.run(
+                        [sys.executable, grader.__file__, str(record_file)],
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    if verdict is None:
+                        self.assertIn("Input error", result.stderr)
+                        self.assertEqual(result.stdout, "")
+                    else:
+                        self.assertIn("| Check | Result | Details |", result.stdout)
+                        self.assertIn(f"Overall: {verdict}", result.stdout)
+                        self.assertEqual(result.stderr, "")
 
 
 if __name__ == "__main__":
