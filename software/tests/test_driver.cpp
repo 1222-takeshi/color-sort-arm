@@ -1,10 +1,12 @@
 // Tests for Sts3215ArmDriver over a fake transport that answers
 // PING and SYNC_READ like a real bus. Assert-style, no dependencies.
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <map>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -394,6 +396,92 @@ void testArmStallStillThrows() {
   CHECK(contains(error, "timed out"));
   CHECK(contains(error, "base"));
 }
+// base: positive offset (+100 steps). shoulder: offset -100, sign flipped.
+std::array<arm::JointCalibration, 6> testCalibration() {
+  std::array<arm::JointCalibration, 6> cal{};
+  cal[0] = {2148, false};
+  cal[1] = {1948, true};
+  return cal;
+}
+
+void testCalibratedGoals() {
+  FakeTransport bus = makeBus();
+  arm::Sts3215ArmDriver driver(bus, kTol, kTimeout, kPoll);
+  driver.setCalibration(testCalibration());
+  driver.connect();
+  driver.setWristRoll(0);  // uncommanded joints keep their seeded steps
+  CHECK(lastSyncGoals(bus.written).at(1) == 2048);
+  CHECK(lastSyncGoals(bus.written).at(2) == 2560);
+  arm::JointAngles a;
+  driver.moveJoints(a);  // logical 0 is exactly the reference steps
+  CHECK(lastSyncGoals(bus.written).at(1) == 2148);
+  CHECK(lastSyncGoals(bus.written).at(2) == 1948);
+  a.base = 45;
+  a.shoulder = 45;
+  driver.moveJoints(a);
+  CHECK(lastSyncGoals(bus.written).at(1) == 2148 + 512);
+  CHECK(lastSyncGoals(bus.written).at(2) == 1948 - 512);
+}
+
+void testCalibratedFeedback() {
+  FakeTransport bus = makeBus();
+  arm::Sts3215ArmDriver driver(bus);
+  driver.setCalibration(testCalibration());
+  bus.positions[1] = 2148 + 512;
+  bus.positions[2] = 1948 + 512;
+  driver.connect();
+  const arm::ArmState st = driver.readState();
+  CHECK_NEAR(st.joints.at("base"), 45.0);
+  CHECK_NEAR(st.joints.at("shoulder"), -45.0);
+}
+
+void testCalibratedGoalsClamp() {
+  FakeTransport bus = makeBus();
+  arm::Sts3215ArmDriver driver(bus, kTol, kTimeout, kPoll);
+  std::array<arm::JointCalibration, 6> cal{};
+  cal[0] = {4000, false};
+  cal[1] = {100, true};
+  driver.setCalibration(cal);
+  driver.connect();
+  arm::JointAngles a;
+  a.base = 90;
+  a.shoulder = 90;
+  // Returning at all shows arrival is judged against the clamped goal.
+  driver.moveJoints(a);
+  CHECK(lastSyncGoals(bus.written).at(1) == 4095);
+  CHECK(lastSyncGoals(bus.written).at(2) == 0);
+  // Feedback is not limited to the angle that was asked for.
+  CHECK_NEAR(driver.readState().joints.at("base"), 95 * 360.0 / 4096);
+  CHECK_NEAR(driver.readState().joints.at("shoulder"), 100 * 360.0 / 4096);
+}
+
+void testInvalidCalibrationIsRejectedWhole() {
+  FakeTransport bus = makeBus();
+  arm::Sts3215ArmDriver driver(bus, kTol, kTimeout, kPoll);
+  driver.setCalibration(testCalibration());
+  for (const int bad : {-1, 4096}) {
+    std::array<arm::JointCalibration, 6> cal{};
+    cal[5].reference_steps = bad;  // last entry: the others are valid
+    bool threw = false;
+    try {
+      driver.setCalibration(cal);
+    } catch (const std::invalid_argument&) {
+      threw = true;
+    }
+    CHECK(threw);
+  }
+  driver.connect();
+  driver.moveJoints(arm::JointAngles{});
+  CHECK(lastSyncGoals(bus.written).at(1) == 2148);
+  CHECK(lastSyncGoals(bus.written).at(2) == 1948);
+  std::array<arm::JointCalibration, 6> limits{};
+  limits[0].reference_steps = 0;
+  limits[1].reference_steps = 4095;
+  driver.setCalibration(limits);
+  driver.moveJoints(arm::JointAngles{});
+  CHECK(lastSyncGoals(bus.written).at(1) == 0);
+  CHECK(lastSyncGoals(bus.written).at(2) == 4095);
+}
 }  // namespace
 
 int main() {
@@ -410,6 +498,10 @@ int main() {
   testOpeningStallTimesOut();
   testRestlessGripperTimesOut();
   testArmStallStillThrows();
+  testCalibratedGoals();
+  testCalibratedFeedback();
+  testCalibratedGoalsClamp();
+  testInvalidCalibrationIsRejectedWhole();
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   if (g_failures == 0) std::printf("ALL TESTS PASSED\n");
   return g_failures == 0 ? 0 : 1;

@@ -7,11 +7,19 @@
 
 namespace arm {
 
-int angleToSteps(double angle_deg, double center_deg) {
-  const long steps = std::lround(
-      2048.0 + (angle_deg - center_deg) * kStepsPerRevolution / 360.0);
+int angleToSteps(double angle_deg, const JointCalibration& calibration) {
+  const double direction = calibration.sign_flip ? -1.0 : 1.0;
+  const long steps =
+      std::lround(calibration.reference_steps +
+                  direction * angle_deg * kStepsPerRevolution / 360.0);
   return static_cast<int>(
       std::max(0L, std::min(static_cast<long>(kStepsPerRevolution - 1), steps)));
+}
+
+double stepsToAngle(int steps, const JointCalibration& calibration) {
+  const int direction = calibration.sign_flip ? -1 : 1;
+  return direction * (steps - calibration.reference_steps) * 360.0 /
+         kStepsPerRevolution;
 }
 
 ArmState::ArmState() {
