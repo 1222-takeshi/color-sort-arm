@@ -14,6 +14,7 @@ merge.
 
 - [ ] STS3215 ID assignment and single-servo check over the bus adapter
 - [ ] 7.4 V power rail check under load (voltage sag with all joints)
+- [ ] Bench-session record and pass/fail aggregation tooling
 - [ ] Frame printing from the official SO-101 data (verify each part fits
   the Adventurer 3 build volume; camera pan-tilt mount is custom)
 
