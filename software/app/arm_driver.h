@@ -62,6 +62,7 @@ class ArmDriver {
 
   virtual void connect() = 0;
   virtual void disconnect() = 0;
+  // Motion commands throw std::invalid_argument for non-finite inputs.
   // Move to an IK solution (base/shoulder/elbow/wrist, degrees).
   virtual void moveJoints(const JointAngles& angles) = 0;
   // Move the wrist roll axis to the given angle [degrees].
@@ -70,6 +71,9 @@ class ArmDriver {
   virtual void setGripper(double open_fraction) = 0;
   // Current (or last commanded) joint state.
   virtual ArmState readState() = 0;
+
+ protected:
+  static void validateJointAngles(const JointAngles& angles);
 };
 
 // Stub for use without hardware. Records commands and updates a virtual

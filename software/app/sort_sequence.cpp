@@ -27,10 +27,15 @@ const std::map<std::string, std::array<double, 3>>& placePoses() {
 }
 
 // Move the tip to a position (tool pointing straight down).
-// Throws UnreachableError if the target cannot be reached.
+// Treat invalid IK input as an unreachable target for the sequence.
 void moveTo(ArmDriver& driver, double x, double y, double z,
             const ArmParams& params) {
-  const JointAngles angles = solveIk(x, y, z, kToolDown, ElbowMode::kUp, params);
+  JointAngles angles;
+  try {
+    angles = solveIk(x, y, z, kToolDown, ElbowMode::kUp, params);
+  } catch (const std::invalid_argument& e) {
+    throw UnreachableError(e.what());
+  }
   driver.moveJoints(angles);
 }
 
