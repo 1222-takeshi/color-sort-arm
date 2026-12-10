@@ -31,7 +31,7 @@ target_compile_options(arm_proto PRIVATE -Wall -Wextra)
 
 # Driver boundary (stub implementation).
 add_library(arm_app app/arm_driver.cpp app/sts3215_driver.cpp
-            app/sort_sequence.cpp)
+            app/sort_sequence.cpp app/driver_calibration.cpp)
 if(UNIX)
   target_sources(arm_app PRIVATE app/serial_transport.cpp)
 endif()
@@ -74,3 +74,8 @@ add_executable(sequence_tests tests/test_sequence.cpp)
 target_link_libraries(sequence_tests PRIVATE arm_app)
 target_compile_options(sequence_tests PRIVATE -Wall -Wextra)
 add_test(NAME sequence_tests COMMAND sequence_tests)
+
+add_executable(driver_calibration_tests tests/test_driver_calibration.cpp)
+target_link_libraries(driver_calibration_tests PRIVATE arm_app)
+target_compile_options(driver_calibration_tests PRIVATE -Wall -Wextra)
+add_test(NAME driver_calibration_tests COMMAND driver_calibration_tests)
