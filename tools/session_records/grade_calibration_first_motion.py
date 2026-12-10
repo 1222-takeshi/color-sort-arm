@@ -228,14 +228,19 @@ def grade(record):
     return rows, _verdict(rows)
 
 
+def load_record(path):
+    """Load one calibration JSON record strictly, preserving decimal numbers."""
+    with path.open(encoding="utf-8") as stream:
+        return json.load(stream, parse_float=Decimal, parse_constant=reject_constant,
+                         object_pairs_hook=unique_object)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("record", type=Path)
     args = parser.parse_args()
     try:
-        with args.record.open(encoding="utf-8") as stream:
-            record = json.load(stream, parse_float=Decimal, parse_constant=reject_constant,
-                               object_pairs_hook=unique_object)
+        record = load_record(args.record)
         rows, verdict = grade(record)
     except (OSError, ValueError, DecimalException, RecursionError) as error:
         print(f"Input error: {error}", file=sys.stderr)
