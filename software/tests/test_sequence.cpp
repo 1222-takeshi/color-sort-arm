@@ -121,6 +121,21 @@ void testTwoObjectsInOrder() {
   CHECK(d.calls[5].angles.base < d.calls[14].angles.base);
 }
 
+void testCustomArmParams() {
+  const auto calib = makeCalib();
+  const std::vector<arm::Detection> dets = {
+      detectionAt(calib, "red", 170.0, -40.0)};
+  RecordingDriver defaults;
+  CHECK(arm::runSorting(dets, calib, defaults) == 1);
+  CHECK(isFullSequence(defaults.calls, 0));
+
+  arm::ArmParams shorter = arm::kDefaultParams;
+  shorter.link1 = shorter.link2 = 80.0;
+  RecordingDriver custom;
+  CHECK(arm::runSorting(dets, calib, custom, shorter) == 0);
+  CHECK(custom.calls.empty());
+}
+
 void testInterrupt() {
   const auto calib = makeCalib();
   std::vector<arm::Detection> dets = {detectionAt(calib, "red", 170.0, -40.0)};
@@ -144,6 +159,7 @@ int main() {
   testUnknownColor();
   testUnreachable();
   testTwoObjectsInOrder();
+  testCustomArmParams();
   testInterrupt();
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   if (g_failures == 0) std::printf("ALL TESTS PASSED\n");

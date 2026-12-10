@@ -28,8 +28,9 @@ const std::map<std::string, std::array<double, 3>>& placePoses() {
 
 // Move the tip to a position (tool pointing straight down).
 // Throws UnreachableError if the target cannot be reached.
-void moveTo(ArmDriver& driver, double x, double y, double z) {
-  const JointAngles angles = solveIk(x, y, z, kToolDown);
+void moveTo(ArmDriver& driver, double x, double y, double z,
+            const ArmParams& params) {
+  const JointAngles angles = solveIk(x, y, z, kToolDown, ElbowMode::kUp, params);
   driver.moveJoints(angles);
 }
 
@@ -38,7 +39,8 @@ void moveTo(ArmDriver& driver, double x, double y, double z) {
 // Pick one object and carry it to the placement spot for its color.
 // Returns true on success.
 bool pickAndPlace(ArmDriver& driver, const std::string& label,
-                  const std::pair<double, double>& world_xy) {
+                  const std::pair<double, double>& world_xy,
+                  const ArmParams& params) {
   const auto it = placePoses().find(label);
   if (it == placePoses().end()) {
     std::cerr << "warning: no placement spot defined for color: " << label
@@ -50,18 +52,18 @@ bool pickAndPlace(ArmDriver& driver, const std::string& label,
   const auto& place = it->second;
   try {
     // Pick: above -> open -> descend -> grasp -> lift.
-    moveTo(driver, x, y, kGraspZ + kApproachLift);
+    moveTo(driver, x, y, kGraspZ + kApproachLift, params);
     driver.setGripper(1.0);
-    moveTo(driver, x, y, kGraspZ);
+    moveTo(driver, x, y, kGraspZ, params);
     driver.setGripper(0.0);
-    moveTo(driver, x, y, kGraspZ + kApproachLift);
+    moveTo(driver, x, y, kGraspZ + kApproachLift, params);
     // Step boundary between the pick and place phases.
     if (interruptRequested()) throw InterruptedError();
     // Place: above the spot -> descend -> release -> retreat.
-    moveTo(driver, place[0], place[1], place[2] + kApproachLift);
-    moveTo(driver, place[0], place[1], place[2]);
+    moveTo(driver, place[0], place[1], place[2] + kApproachLift, params);
+    moveTo(driver, place[0], place[1], place[2], params);
     driver.setGripper(1.0);
-    moveTo(driver, place[0], place[1], place[2] + kApproachLift);
+    moveTo(driver, place[0], place[1], place[2] + kApproachLift, params);
   } catch (const UnreachableError& e) {
     std::cerr << "warning: unreachable, skipping (" << label << " @ " << x
               << ", " << y << "): " << e.what() << "\n";
@@ -75,7 +77,8 @@ bool pickAndPlace(ArmDriver& driver, const std::string& label,
 // Run the sorting for one set of detections; returns the number of
 // objects processed.
 int runSorting(const std::vector<Detection>& detections,
-               const PlaneCalibration& calib, ArmDriver& driver) {
+               const PlaneCalibration& calib, ArmDriver& driver,
+               const ArmParams& params) {
   std::cout << detections.size() << " object(s) detected\n";
   int done = 0;
   for (const Detection& det : detections) {
@@ -85,7 +88,7 @@ int runSorting(const std::vector<Detection>& detections,
     std::cout << "detected: " << det.label << " @ px(" << det.centroid_px.x
               << ", " << det.centroid_px.y << ") -> mm(" << world_xy.first
               << ", " << world_xy.second << ")\n";
-    if (pickAndPlace(driver, det.label, world_xy)) ++done;
+    if (pickAndPlace(driver, det.label, world_xy, params)) ++done;
   }
   return done;
 }
