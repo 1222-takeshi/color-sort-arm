@@ -14,7 +14,7 @@ merge.
 
 - [ ] STS3215 ID assignment and single-servo check over the bus adapter
 - [ ] 7.4 V power rail check under load (voltage sag with all joints)
-- [ ] Bench-session record and pass/fail aggregation tooling
+- [x] Bench-session record and pass/fail aggregation tooling
 - [ ] Frame printing from the official SO-101 data (verify each part fits
   the Adventurer 3 build volume; camera pan-tilt mount is custom)
 
@@ -32,6 +32,7 @@ merge.
 
 - [ ] ESP32-CAM stream into the main loop
 - [ ] HSV range tuning and workspace calibration on the real setup
+- [ ] ESP32-CAM acceptance record and aggregation tooling
 
 ## M5 - End-to-end sorting
 
