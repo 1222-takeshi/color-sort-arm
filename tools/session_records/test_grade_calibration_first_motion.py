@@ -1,9 +1,12 @@
 import json
+import subprocess
+import sys
+import tempfile
 import unittest
 from decimal import Decimal
 from pathlib import Path
 
-from grade_calibration_first_motion import grade_calibration
+from grade_calibration_first_motion import grade, grade_calibration
 
 
 TEMPLATE = Path(__file__).with_name("calibration_first_motion.template.json")
@@ -26,12 +29,26 @@ class CalibrationGraderTest(unittest.TestCase):
         self.gripper = self.record["gripper"]
         self.gripper.update(closed_steps=4095, open_steps=0, tracks_fractions_without_stalling=True)
 
+        self.camera = self.record["camera_calibration"]
+        self.camera["calibration_file"] = "plane|file\n"
+        self.markers = self.camera["markers"]
+        for marker in self.markers[:4]:
+            marker.update(world_x_mm=0, world_y_mm=0, pixel_u=0, pixel_v=0, residual_mm=2)
+        self.motion = self.record["first_motion"]
+        self.motion.update(ping_ids=[6, 5, 4, 3, 2, 1], positions_plausible=True,
+                           positions_stable=True, holds_without_sagging_buzzing_or_drifting=True,
+                           combined_reference_pose_observation="path|private\n", stop_events=[])
+        for joint in self.motion["joints"]:
+            joint.update(goal_deg=10, reached_deg=22, back_ok=True)
+
     def test_pass_and_inclusive_boundaries(self):
         self.joints[0].update(reference_pose_steps=0, sign_flip=True, recheck_deg=-2)
         self.joints[5].update(reference_pose_steps=4095, recheck_deg=2)
         self.record.update(notes="note|\n", attachments=["photo|\n"], arm_params_update_commit="a|\n")
         self.record["session"]["operator"] = "operator|\n"
-        rows = grade_calibration(self.record)
+        rows, verdict = grade(self.record)
+        self.assertEqual(verdict, "PASS")
+        self.assertTrue(any("12" in details for label, _, details in rows if "wrist_roll" in label))
         self.assertEqual({result for _, result, _ in rows}, {"PASS", "REPORT ONLY"})
         joints = [row for row in rows if row[0].startswith("Joint /")]
         self.assertEqual([label for label, _, _ in joints],
@@ -102,3 +119,75 @@ class CalibrationGraderTest(unittest.TestCase):
                         target[key] = original
                     else:
                         del target[key]
+
+    def test_camera_marker_count_partial_and_residual(self):
+        marker = self.markers[3]
+        marker.update(dict.fromkeys(marker.keys() - {"id"}))
+        self.assertEqual(grade(self.record)[1], "INCOMPLETE")
+        marker.update(world_x_mm=0, world_y_mm=0, pixel_u=0, pixel_v=0, residual_mm=2)
+        self.markers[4]["pixel_v"] = 10
+        self.assertEqual(grade(self.record)[1], "INCOMPLETE")
+        for residual in (-1, Decimal("2.000000000000000001")):
+            marker["residual_mm"] = residual
+            self.assertEqual(grade(self.record)[1], "FAIL")
+
+    def test_missing_ping_response(self):
+        for ids in ([1, 2, 3, 4, 5], [1, 2, 3, 4, 5, 6, 6]):
+            with self.subTest(ids=ids):
+                self.motion["ping_ids"] = ids
+                self.assertEqual(grade(self.record)[1], "FAIL")
+
+    def test_stop_events_and_precedence(self):
+        self.motion["stop_events"] = None
+        self.assertEqual(grade(self.record)[1], "INCOMPLETE")
+        event = {"joint": None, "observation": "private|event", "resolution": " "}
+        self.motion["combined_reference_pose_observation"] = " "
+        self.motion["stop_events"] = [event]
+        self.assertEqual(grade(self.record)[1], "FAIL")
+        event["resolution"] = "private|resolution"
+        self.assertEqual(grade(self.record)[1], "INCOMPLETE")
+        self.motion["combined_reference_pose_observation"] = "recorded"
+        rows, verdict = grade(self.record)
+        self.assertEqual(verdict, "PASS")
+        self.assertTrue(any("1" in details for label, _, details in rows if "stop events" in label))
+        self.assertNotIn("private|", str(rows))
+
+    def test_malformed_camera_and_motion(self):
+        for target, key, bad in (
+            (self.camera, "markers", [None]),
+            (self.markers[1], "id", self.markers[0]["id"]),
+            (self.markers[4], "pixel_v", True),
+            (self.markers[0], "residual_mm", float("inf")),
+            (self.motion, "ping_ids", [True]),
+            (self.motion, "joints", self.motion["joints"][::-1]),
+            (self.motion, "stop_events", [{"joint": "unknown", "observation": "stop"}]),
+            (self.motion, "stop_events", [{"joint": None, "observation": " "}]),
+        ):
+            with self.subTest(key=key):
+                original = target[key]
+                target[key] = bad
+                try:
+                    with self.assertRaises(ValueError):
+                        grade(self.record)
+                finally:
+                    target[key] = original
+
+    def test_cli_exit_codes(self):
+        cli = [sys.executable, TEMPLATE.with_name("grade_calibration_first_motion.py")]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "record.json"
+            for code, verdict, record in (
+                (0, "PASS", self.record),
+                (1, "FAIL", {**self.record, "first_motion": {**self.motion, "ping_ids": []}}),
+                (2, None, {}),
+                (3, "INCOMPLETE", json.loads(TEMPLATE.read_text(encoding="utf-8"))),
+            ):
+                with self.subTest(code=code):
+                    path.write_text(json.dumps(record), encoding="utf-8")
+                    result = subprocess.run([*cli, path], capture_output=True, text=True)
+                    self.assertEqual(result.returncode, code)
+                    if verdict:
+                        self.assertIn(f"**Overall: {verdict}**", result.stdout)
+                        self.assertIn("| Check | Result | Details |", result.stdout)
+                    else:
+                        self.assertIn("Input error:", result.stderr)
