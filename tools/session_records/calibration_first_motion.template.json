@@ -1,0 +1,63 @@
+{
+  "schema": "calibration_first_motion",
+  "schema_version": 1,
+  "session": {"date": null, "operator": null, "host_software_git_hash": null, "notes": ""},
+  "prerequisites": {
+    "bring_up_done": null,
+    "power_check_passed": null,
+    "tools_ready": null,
+    "supply_used": null
+  },
+  "assembly_verification": {
+    "frame_screws_snug_and_parts_intact": null,
+    "horns_fixed_at_center": null,
+    "horn_and_center_screws_tight_no_play": null,
+    "cable_slack_clear": null,
+    "gripper_fingers_mounted_parallel_and_free": null,
+    "no_interference_at_extremes": null,
+    "unknown_horn_joints": null
+  },
+  "link_measurements": {
+    "link1_mm": null, "link2_mm": null, "link3_mm": null,
+    "shoulder_z_mm": null, "shoulder_offset_mm": null
+  },
+  "joint_calibration": [
+    {"joint": "base", "id": 1, "reference_pose_steps": null, "sign_flip": null, "recheck_deg": null},
+    {"joint": "shoulder", "id": 2, "reference_pose_steps": null, "sign_flip": null, "recheck_deg": null},
+    {"joint": "elbow", "id": 3, "reference_pose_steps": null, "sign_flip": null, "recheck_deg": null},
+    {"joint": "wrist_pitch", "id": 4, "reference_pose_steps": null, "sign_flip": null, "recheck_deg": null},
+    {"joint": "wrist_roll", "id": 5, "reference_pose_steps": null, "sign_flip": null, "recheck_deg": null},
+    {"joint": "gripper", "id": 6, "reference_pose_steps": null, "recheck_deg": null}
+  ],
+  "gripper": {"closed_steps": null, "open_steps": null, "tracks_fractions_without_stalling": null},
+  "camera_calibration": {
+    "calibration_file": null,
+    "markers": [
+      {"id": 1, "world_x_mm": null, "world_y_mm": null, "pixel_u": null, "pixel_v": null, "residual_mm": null},
+      {"id": 2, "world_x_mm": null, "world_y_mm": null, "pixel_u": null, "pixel_v": null, "residual_mm": null},
+      {"id": 3, "world_x_mm": null, "world_y_mm": null, "pixel_u": null, "pixel_v": null, "residual_mm": null},
+      {"id": 4, "world_x_mm": null, "world_y_mm": null, "pixel_u": null, "pixel_v": null, "residual_mm": null},
+      {"id": 5, "world_x_mm": null, "world_y_mm": null, "pixel_u": null, "pixel_v": null, "residual_mm": null},
+      {"id": 6, "world_x_mm": null, "world_y_mm": null, "pixel_u": null, "pixel_v": null, "residual_mm": null}
+    ]
+  },
+  "first_motion": {
+    "ping_ids": null,
+    "positions_plausible": null,
+    "positions_stable": null,
+    "holds_without_sagging_buzzing_or_drifting": null,
+    "joints": [
+      {"joint": "wrist_roll", "id": 5, "goal_deg": null, "reached_deg": null, "back_ok": null, "notes": ""},
+      {"joint": "gripper", "id": 6, "goal_deg": null, "reached_deg": null, "back_ok": null, "notes": ""},
+      {"joint": "wrist_pitch", "id": 4, "goal_deg": null, "reached_deg": null, "back_ok": null, "notes": ""},
+      {"joint": "elbow", "id": 3, "goal_deg": null, "reached_deg": null, "back_ok": null, "notes": ""},
+      {"joint": "shoulder", "id": 2, "goal_deg": null, "reached_deg": null, "back_ok": null, "notes": ""},
+      {"joint": "base", "id": 1, "goal_deg": null, "reached_deg": null, "back_ok": null, "notes": ""}
+    ],
+    "combined_reference_pose_observation": null,
+    "stop_events": null
+  },
+  "arm_params_update_commit": null,
+  "attachments": null,
+  "notes": ""
+}

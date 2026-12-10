@@ -1,0 +1,26 @@
+# Calibration and first-motion record
+
+Copy [the template](calibration_first_motion.template.json) for each
+session and keep `schema` as `"calibration_first_motion"` and
+`schema_version` as the integer `1`.
+[The session procedure](../../docs/calibration_first_motion.md) is the
+source of truth for procedure and criteria.
+
+Use `null` for anything not yet recorded, `""` for empty notes, and JSON
+booleans for yes/no observations. Use `[]` when a recorded list has no entries.
+Use integers for servo IDs and raw step counts, and numbers for measurements.
+The suffixes `_mm` and `_deg` mean millimetres and degrees. Pixel coordinates
+are in pixels. Resolve file paths relative to the directory containing the record.
+
+| Section | What to record |
+| --- | --- |
+| `session` | Date as `YYYY-MM-DD`, operator name, Git hash of the host software used, and session setup notes. |
+| `prerequisites` | Whether bring-up was done, the power check passed, and tools were ready. Describe the supply used in `supply_used`. |
+| `assembly_verification` | The six checklist observations. List joint names from `joint_calibration` in `unknown_horn_joints` for horns installed at an unknown position, for example `["elbow"]`. |
+| `link_measurements` | The second reading for each dimension in the link length table. Differences from nominal can be derived later. |
+| `joint_calibration` | Keep the rows in ID order. Record raw reference-pose steps, whether the sign is flipped relative to the IK convention, and the re-read angle after applying the offset. Derive offsets later from the raw steps. The gripper has no `sign_flip` field because it is inapplicable. |
+| `gripper` | Measured closed and open endpoints, plus one observation of whether the gripper tracked the 0.0, 0.5, and 1.0 commands without stalling. |
+| `camera_calibration` | Path to the saved PlaneCalibration text file. For each marker, record world x/y, frame pixel u/v, and reprojection residual. To add markers, append rows with the same fields and continue the integer IDs from 7. Leave unused rows blank. |
+| `first_motion` | List the responding servo IDs in `ping_ids`. Record position plausibility, stability across two reads, and the hold observation. Keep the joint rows in the template order and enter the commanded and settled angles, whether the return was OK, and any notes. Describe the whole path of the combined reference-pose move in `combined_reference_pose_observation`. |
+| `first_motion.stop_events` | List objects with `joint` (joint name or `null` if no joint was identified), `observation` (what triggered the stop), and `resolution` (what was done, or `null` if pending). |
+| `arm_params_update_commit`, `attachments`, `notes` | Git hash if ArmParams changed, a list of relative paths to supporting files if attached, and any session-wide notes. |
