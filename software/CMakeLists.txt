@@ -74,3 +74,8 @@ add_executable(sequence_tests tests/test_sequence.cpp)
 target_link_libraries(sequence_tests PRIVATE arm_app)
 target_compile_options(sequence_tests PRIVATE -Wall -Wextra)
 add_test(NAME sequence_tests COMMAND sequence_tests)
+
+add_executable(driver_calibration_tests tests/test_driver_calibration.cpp)
+target_link_libraries(driver_calibration_tests PRIVATE arm_app)
+target_compile_options(driver_calibration_tests PRIVATE -Wall -Wextra)
+add_test(NAME driver_calibration_tests COMMAND driver_calibration_tests)
