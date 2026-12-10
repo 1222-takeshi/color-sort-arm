@@ -14,11 +14,13 @@
 
 namespace arm {
 
-// Detect blobs of the target colors in a BGR frame (CV_8UC3).
-//   colors:      color definitions to look for.
-//   min_area_px: minimum blob area, for noise rejection.
-// Returns detections sorted by area, largest first.
-// Throws std::invalid_argument if the frame is empty.
+// Detect blobs in a non-empty 2D BGR frame (CV_8UC3).
+//   colors:      non-empty list with unique, non-empty labels and at least
+//                one valid HSV interval per color (lower <= upper per channel).
+//   min_area_px: finite, positive minimum blob area, for noise rejection.
+// Returns detections sorted by descending area, then ascending label,
+// centroid (x, y), and bounding box (x, y, w, h).
+// Throws std::invalid_argument for invalid inputs.
 std::vector<Detection> detectColors(
     const cv::Mat& frame_bgr,
     const std::vector<ColorRange>& colors = defaultColors(),
