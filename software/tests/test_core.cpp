@@ -1,4 +1,4 @@
-// Unit tests for the dependency-free core library (ik + calibration).
+// Unit tests for the dependency-free core library.
 // Single assert-style binary with no external test framework; exits with
 // a non-zero status if any check fails.
 //
@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/aim.h"
 #include "core/calibration.h"
 #include "core/ik.h"
 
@@ -237,6 +238,57 @@ void testBatchConversion() {
   }
 }
 
+void testAimCardinalDirections() {
+  const double headings[] = {0.0, 90.0, 180.0, 270.0};
+  const double targets[][2] = {{110.0, 20.0}, {10.0, 120.0},
+                               {-90.0, 20.0}, {10.0, -80.0}};
+  for (int i = 0; i < 4; ++i) {
+    const auto aim = arm::solveAim({10.0, 20.0, 100.0, headings[i]},
+                                   targets[i][0], targets[i][1]);
+    CHECK(aim.reachable);
+    CHECK_NEAR(aim.pan_deg, 0.0, 1e-9);
+    CHECK_NEAR(aim.tilt_deg, -45.0, 1e-9);
+  }
+
+  const auto left = arm::solveAim({0.0, 0.0, 50.0, 45.0}, 0.0, 100.0);
+  const auto right = arm::solveAim({0.0, 0.0, 50.0, 45.0}, 100.0, 0.0);
+  CHECK(left.reachable);
+  CHECK(right.reachable);
+  CHECK_NEAR(left.pan_deg, 45.0, 1e-9);
+  CHECK_NEAR(right.pan_deg, -45.0, 1e-9);
+
+  const auto wrapped = arm::solveAim({0.0, 0.0, 50.0, 170.0}, -100.0, -100.0);
+  CHECK(wrapped.reachable);
+  CHECK_NEAR(wrapped.pan_deg, 55.0, 1e-9);
+}
+
+void testAimHeightVariations() {
+  const auto low = arm::solveAim({0.0, 0.0, 50.0, 0.0}, 100.0, 0.0);
+  const auto high = arm::solveAim({0.0, 0.0, 200.0, 0.0}, 100.0, 0.0);
+  const auto below = arm::solveAim({0.0, 0.0, -50.0, 0.0}, 100.0, 0.0);
+  CHECK(low.reachable);
+  CHECK(high.reachable);
+  CHECK(below.reachable);
+  CHECK_NEAR(low.tilt_deg, -26.565051177, 1e-9);
+  CHECK_NEAR(high.tilt_deg, -63.434948823, 1e-9);
+  CHECK_NEAR(below.tilt_deg, 26.565051177, 1e-9);
+}
+
+void testAimLimits() {
+  const auto left = arm::solveAim({0.0, 0.0, 50.0, -86.0}, 100.0, 0.0);
+  const auto right = arm::solveAim({0.0, 0.0, 50.0, 86.0}, 100.0, 0.0);
+  const auto down = arm::solveAim({0.0, 0.0, 400.0, 0.0}, 100.0, 0.0);
+  const auto up = arm::solveAim({0.0, 0.0, -100.0, 0.0}, 100.0, 0.0);
+  CHECK(!left.reachable && left.pan_deg > 85.0);
+  CHECK(!right.reachable && right.pan_deg < -85.0);
+  CHECK(!down.reachable && down.tilt_deg < -75.0);
+  CHECK(!up.reachable && up.tilt_deg > 35.0);
+  CHECK(arm::solveAim({0.0, 0.0, 50.0, -85.0}, 100.0, 0.0).reachable);
+  CHECK(arm::solveAim({0.0, 0.0, 50.0, 85.0}, 100.0, 0.0).reachable);
+  CHECK(!arm::solveAim({10.0, 20.0, 50.0, 0.0}, 10.0, 20.0).reachable);
+  CHECK(!arm::solveAim({10.0, 20.0, 0.0, 0.0}, 10.0, 20.0).reachable);
+}
+
 }  // namespace
 
 int main() {
@@ -255,6 +307,10 @@ int main() {
   testSaveLoadRoundtrip();
   testRequiresFourPoints();
   testBatchConversion();
+
+  testAimCardinalDirections();
+  testAimHeightVariations();
+  testAimLimits();
 
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   if (g_failures == 0) {

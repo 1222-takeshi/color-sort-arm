@@ -7,8 +7,8 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-# Dependency-free core library (ik + calibration).
-add_library(arm_core core/ik.cpp core/calibration.cpp)
+# Dependency-free core library.
+add_library(arm_core core/ik.cpp core/calibration.cpp core/aim.cpp)
 target_include_directories(arm_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(arm_core PRIVATE -Wall -Wextra)
 
@@ -47,6 +47,11 @@ if(OpenCV_FOUND)
   target_link_libraries(color_sort PRIVATE arm_vision)
   target_compile_definitions(color_sort PRIVATE COLOR_SORT_WITH_OPENCV)
 endif()
+
+# Driver for the geometric aiming harness.
+add_executable(aim_demo EXCLUDE_FROM_ALL ../tools/aim_harness/aim_demo.cpp)
+target_link_libraries(aim_demo PRIVATE arm_core)
+target_compile_options(aim_demo PRIVATE -Wall -Wextra)
 
 # Unit tests (no external dependencies).
 enable_testing()
