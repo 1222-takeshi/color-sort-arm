@@ -5,7 +5,24 @@ Keep `schema` as `"esp32cam_acceptance"` and `schema_version` as the
 integer `1`.
 
 [The acceptance checks](../../docs/esp32cam_acceptance.md) are the source of
-truth for procedure and criteria. This guide only defines how to record.
+truth for procedure and criteria.
+
+## Grade a session
+
+Run the grader from the repository root with the path to your JSON record.
+
+```sh
+python3 tools/session_records/grade_esp32cam_acceptance.py path/to/record.json
+```
+
+The grader prints a Markdown table and an overall verdict. The exit code identifies the result.
+
+| Code | Result |
+| --- | --- |
+| 0 | PASS |
+| 1 | FAIL |
+| 2 | Input error |
+| 3 | INCOMPLETE |
 
 ## Conventions
 

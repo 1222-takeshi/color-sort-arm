@@ -32,7 +32,7 @@ merge.
 
 - [ ] ESP32-CAM stream into the main loop
 - [ ] HSV range tuning and workspace calibration on the real setup
-- [ ] ESP32-CAM acceptance record and aggregation tooling
+- [x] ESP32-CAM acceptance record and aggregation tooling
 
 ## M5 - End-to-end sorting
 
