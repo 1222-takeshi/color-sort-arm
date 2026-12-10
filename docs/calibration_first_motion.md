@@ -70,10 +70,13 @@ wrist pitched so the tool points straight down; gripper half open.
    steps = 2048 + offset + angle_deg / 0.0879, with the sign flipped for
    any joint mounted opposite to the IK convention in software/core/ik.h
    (note flips in the table).
-4. This sheet is the record of truth for the session. In code the
-   offsets are passed to `Sts3215ArmDriver::setJointCenters()` in
-   software/app/sts3215_driver.h (center_deg = offset_steps * 0.0879
-   per joint), which feeds the `center_deg` of `angleToSteps()`.
+4. This sheet is the record of truth for the session. In code each
+   joint's raw steps at logical 0 degrees (2048 + offset) and its sign
+   flip are passed to `Sts3215ArmDriver::setCalibration()` in
+   software/app/sts3215_driver.h, indexed by servo ID - 1. The reference
+   pose is not logical 0 for wrist_pitch (tool straight down is -90
+   degrees in the IK convention) or the half-open gripper, so their raw
+   readings must not be passed as reference_steps without conversion.
 5. Acceptance: apply the offsets, return to the reference pose, re-read.
    Every joint must report within +/- 2 degrees of its reference angle;
    if one is out, redo steps 1-3 for that joint only.

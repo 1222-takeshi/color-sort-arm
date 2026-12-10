@@ -10,7 +10,7 @@
 //     Waveshare Bus Servo Adapter.
 //   - Write Goal Position etc. using the Feetech STS3215 protocol
 //     (half-duplex UART, 1 Mbps).
-//   - angleToSteps() (degrees -> 0..4095) can be reused as is.
+//   - angleToSteps() / stepsToAngle() convert degrees <-> steps.
 #pragma once
 
 #include <map>
@@ -33,11 +33,19 @@ inline const std::map<std::string, int>& jointIds() {
 // STS3215 position resolution: 360 degrees in 4096 steps.
 inline constexpr int kStepsPerRevolution = 4096;
 
+// Per-joint calibration. The defaults assume logical 0 degrees is at the
+// servo center with steps increasing along the IK convention.
+struct JointCalibration {
+  int reference_steps = 2048;  // raw position at logical 0 degrees (0..4095)
+  bool sign_flip = false;      // true: steps decrease as the angle increases
+};
+
 // Convert a joint angle [degrees] to an STS3215 position step (0..4095).
-// center_deg is the offset under the assumption that the joint's 0
-// degrees corresponds to the servo center (2048); fix it after the real
-// calibration. Out-of-range results are clamped.
-int angleToSteps(double angle_deg, double center_deg = 0.0);
+// Out-of-range results are clamped.
+int angleToSteps(double angle_deg, const JointCalibration& calibration = {});
+
+// Inverse of angleToSteps(), without clamping.
+double stepsToAngle(int steps, const JointCalibration& calibration = {});
 
 // Joint state held by the driver (virtual or real), all in degrees.
 struct ArmState {

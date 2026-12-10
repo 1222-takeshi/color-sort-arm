@@ -23,13 +23,20 @@ constexpr double kStallMinTravelDeg = 1.0;
 
 std::vector<uint8_t> idList() { return {1, 2, 3, 4, 5, 6}; }
 
-// Inverse of angleToSteps(): step value -> joint angle [degrees].
-double stepsToAngle(int steps, double center_deg) {
-  return center_deg +
-         (steps - 2048) * 360.0 / kStepsPerRevolution;
-}
-
 }  // namespace
+
+void Sts3215ArmDriver::setCalibration(
+    const std::array<JointCalibration, 6>& calibration) {
+  for (size_t i = 0; i < calibration.size(); ++i) {
+    const int steps = calibration[i].reference_steps;
+    if (steps < 0 || steps >= kStepsPerRevolution) {
+      throw std::invalid_argument(
+          "STS3215 calibration: servo id " + std::to_string(i + 1) +
+          " reference_steps " + std::to_string(steps) + " outside 0..4095");
+    }
+  }
+  calibration_ = calibration;
+}
 
 std::vector<sts::StatusPacket> Sts3215ArmDriver::transact(
     const std::vector<uint8_t>& request, size_t expect, size_t param_len,
@@ -70,8 +77,7 @@ void Sts3215ArmDriver::connect() {
   // write cannot jump. Torque stays off until the first goal.
   const ArmState now = readState();
   for (const auto& entry : jointIds()) {
-    goals_[entry.second - 1] =
-        angleToSteps(now.joints.at(entry.first), centers_[entry.second - 1]);
+    setGoal(entry.second, now.joints.at(entry.first));
   }
   connected_ = true;
   torque_on_ = false;
@@ -124,7 +130,7 @@ void Sts3215ArmDriver::waitForArrival(const std::vector<int>& ids,
       if (std::find(ids.begin(), ids.end(), id) == ids.end()) continue;
       // Compare with the step goal actually sent, which may be clamped.
       const double error =
-          std::fabs(stepsToAngle(goalSteps(id), centers_[id - 1]) -
+          std::fabs(stepsToAngle(goalSteps(id), calibration_[id - 1]) -
                     state.joints.at(entry.first));
       if (error <= tolerance_deg_) continue;
       char text[64];
@@ -206,7 +212,8 @@ ArmState Sts3215ArmDriver::readState() {
   ArmState state;
   for (const auto& entry : jointIds()) {
     const int id = entry.second;
-    state.joints[entry.first] = stepsToAngle(steps[id - 1], centers_[id - 1]);
+    state.joints[entry.first] =
+        stepsToAngle(steps[id - 1], calibration_[id - 1]);
   }
   state.gripper_open =
       std::max(0.0, std::min(1.0, state.joints["gripper"] / 90.0));

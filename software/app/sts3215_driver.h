@@ -15,8 +15,8 @@
 //     object, but only after it has moved at least 1 degree.
 //   - feedback is one SYNC_READ of 6 bytes from PRESENT_POSITION
 //     (position, speed, load), decoded with the sign-magnitude rules.
-// Joint angle <-> step conversion reuses angleToSteps(); per-joint
-// center offsets default to 0 and are set from the #4 calibration.
+// Joint angle <-> step conversion uses angleToSteps() / stepsToAngle()
+// with the per-joint calibration, set from the #4 session record.
 #pragma once
 
 #include <array>
@@ -57,11 +57,14 @@ class Sts3215ArmDriver : public ArmDriver {
         poll_ms_(poll_ms),
         interrupted_(std::move(interrupted)) {}
 
-  // Per-joint center offsets [degrees], indexed by servo ID - 1.
-  // Filled in from the #4 calibration; defaults are all zero.
-  void setJointCenters(const std::array<double, 6>& centers_deg) {
-    centers_ = centers_deg;
-  }
+  // Per-joint calibration, indexed by servo ID - 1. Throws
+  // std::invalid_argument, changing nothing, if any reference_steps is
+  // outside 0..4095.
+  // reference_steps means logical 0 degrees. A reference-pose reading is
+  // that only for a joint whose angle in the pose is 0: not wrist_pitch
+  // (tool straight down is -90) nor the gripper (posed half open, while
+  // the provisional gripper mapping puts 0 degrees at closed).
+  void setCalibration(const std::array<JointCalibration, 6>& calibration);
 
   void connect() override;
   void disconnect() override;
@@ -87,7 +90,7 @@ class Sts3215ArmDriver : public ArmDriver {
                       const double* stall_from_deg);
   int goalSteps(int id) const { return goals_[id - 1]; }
   void setGoal(int id, double angle_deg) {
-    goals_[id - 1] = angleToSteps(angle_deg, centers_[id - 1]);
+    goals_[id - 1] = angleToSteps(angle_deg, calibration_[id - 1]);
   }
 
   ByteTransport& transport_;
@@ -95,7 +98,7 @@ class Sts3215ArmDriver : public ArmDriver {
   int move_timeout_ms_;
   int poll_ms_;
   std::function<bool()> interrupted_;
-  std::array<double, 6> centers_{};
+  std::array<JointCalibration, 6> calibration_{};
   std::array<int, 6> goals_{2048, 2048, 2048, 2048, 2048, 2048};
   bool connected_ = false;
   bool torque_on_ = false;
