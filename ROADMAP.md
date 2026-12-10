@@ -22,6 +22,7 @@ merge.
 
 - [ ] Assemble the arm; LeRobot-style calibration
 - [ ] Measure actual link lengths and update `ArmParams`
+- [ ] Calibration and first-motion record and aggregation tooling
 
 ## M3 - Real servo driver
 
