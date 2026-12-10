@@ -13,6 +13,7 @@
 #include "app/arm_driver.h"
 #include "app/interrupt.h"
 #include "core/calibration.h"
+#include "core/ik.h"
 #include "vision/detection.h"
 
 namespace arm {
@@ -21,11 +22,13 @@ namespace arm {
 // Returns true on success; false (with a warning) for an unknown color
 // or an unreachable target. Throws InterruptedError.
 bool pickAndPlace(ArmDriver& driver, const std::string& label,
-                  const std::pair<double, double>& world_xy);
+                  const std::pair<double, double>& world_xy,
+                  const ArmParams& params = kDefaultParams);
 
 // Run the sorting for one set of detections; returns the number of
 // objects processed. Throws InterruptedError.
 int runSorting(const std::vector<Detection>& detections,
-               const PlaneCalibration& calib, ArmDriver& driver);
+               const PlaneCalibration& calib, ArmDriver& driver,
+               const ArmParams& params = kDefaultParams);
 
 }  // namespace arm

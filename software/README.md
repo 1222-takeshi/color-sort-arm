@@ -49,8 +49,20 @@ the connection after the response; the fetch fails after 10 s otherwise
 (name resolution is not covered by that limit). `--camera-url` and
 `--image` are mutually exclusive.
 
-Note: the calibration file format is the plain-text format written by
-`PlaneCalibration::save` in `core/calibration.cpp`, not JSON.
+`--calibration` takes the plain-text plane mapping written by
+`PlaneCalibration::save` in `core/calibration.cpp`.
+
+Use `--arm-calibration arm.json` with any input mode to load the
+[converted arm calibration record](../tools/session_records/calibration_first_motion.md)
+before connecting to the arm.
+
+```sh
+./build/color_sort --synthetic --arm-calibration arm.json
+```
+
+The stub uses the measured geometry for IK and validates the joint settings
+and gripper endpoints. With `--port <device>`, the STS3215 driver applies
+those servo settings before connecting.
 
 ## Not yet verified
 

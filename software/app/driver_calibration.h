@@ -20,4 +20,10 @@ struct DriverCalibration {
 DriverCalibration parseDriverCalibration(std::string_view json);
 DriverCalibration loadDriverCalibration(const std::filesystem::path& path);
 
+class Sts3215ArmDriver;
+
+// Apply loaded calibration before connecting the driver.
+void applyDriverCalibration(Sts3215ArmDriver& driver,
+                            const DriverCalibration& calibration);
+
 }  // namespace arm

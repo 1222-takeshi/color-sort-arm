@@ -16,14 +16,17 @@
 //   - Driver: a real ArmDriver implementation (to be added when the
 //     hardware arrives).
 #include <cstring>
+#include <exception>
 #include <iostream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "app/arm_driver.h"
+#include "app/driver_calibration.h"
 #include "app/interrupt.h"
 #include "app/serial_transport.h"
 #include "app/sort_sequence.h"
@@ -307,14 +310,17 @@ cv::Mat fetchFrame(const std::string& url) {
 #endif
 
 void printUsage(const char* argv0) {
-  std::cerr << "usage: " << argv0 << " --synthetic [--port <device>]\n"
+  std::cerr << "usage: " << argv0 << " --synthetic [options]\n"
             << "       " << argv0
-            << " --image <file> --calibration <file> [--port <device>]\n"
+            << " --image <file> --calibration <file> [options]\n"
             << "       " << argv0
-            << " --camera-url <url> --calibration <file> [--port <device>]\n"
+            << " --camera-url <url> --calibration <file> [options]\n"
             << "  --camera-url fetches one JPEG from http://host[:port]/path;\n"
             << "  it cannot be combined with --image.\n"
-            << "  --port selects the real STS3215 driver on that serial\n"
+            << "  --arm-calibration <file> loads arm geometry and servo JSON.\n"
+            << "  In stub mode it affects IK and validates servo settings,\n"
+            << "  which only apply with --port.\n"
+            << "  --port <device> selects the real STS3215 driver on that serial\n"
             << "  device (Pico bridge or bus adapter); without it, the\n"
             << "  stub driver is used and nothing moves.\n";
 }
@@ -326,6 +332,7 @@ int main(int argc, char** argv) {
   std::string image_path;
   std::string camera_url;
   std::string calibration_path;
+  const char* arm_calibration_path = nullptr;
   std::string port;
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--synthetic") == 0) {
@@ -336,6 +343,9 @@ int main(int argc, char** argv) {
       camera_url = argv[++i];
     } else if (std::strcmp(argv[i], "--calibration") == 0 && i + 1 < argc) {
       calibration_path = argv[++i];
+    } else if (std::strcmp(argv[i], "--arm-calibration") == 0 &&
+               i + 1 < argc) {
+      arm_calibration_path = argv[++i];
     } else if (std::strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
       port = argv[++i];
     } else {
@@ -350,6 +360,17 @@ int main(int argc, char** argv) {
   if (sources != 1) {
     printUsage(argv[0]);
     return 2;
+  }
+
+  std::optional<arm::DriverCalibration> arm_calibration;
+  if (arm_calibration_path) {
+    try {
+      arm_calibration = arm::loadDriverCalibration(arm_calibration_path);
+    } catch (const std::exception& e) {
+      std::cerr << "error: --arm-calibration " << arm_calibration_path << ": "
+                << e.what() << "\n";
+      return 1;
+    }
   }
 
   std::vector<arm::Detection> detections;
@@ -393,11 +414,17 @@ int main(int argc, char** argv) {
       driver = std::make_unique<arm::StubArmDriver>();
     } else {
       transport = std::make_unique<arm::SerialTransport>(port);
-      driver = std::make_unique<arm::Sts3215ArmDriver>(
+      auto sts_driver = std::make_unique<arm::Sts3215ArmDriver>(
           *transport, 2.0, 6000, 20, arm::interruptRequested);
+      if (arm_calibration) {
+        arm::applyDriverCalibration(*sts_driver, *arm_calibration);
+      }
+      driver = std::move(sts_driver);
     }
     driver->connect();
-    done = arm::runSorting(detections, calib, *driver);
+    const auto& params =
+        arm_calibration ? arm_calibration->arm_params : arm::kDefaultParams;
+    done = arm::runSorting(detections, calib, *driver, params);
     driver->disconnect();
   } catch (const arm::InterruptedError&) {
     // Ctrl-C: torque off if possible, then exit 130.
