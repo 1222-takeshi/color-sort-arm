@@ -1,8 +1,7 @@
 // Color-sorting pick-and-place sequence.
 //
 // Connects detection (vision) -> coordinate conversion (calibration) ->
-// IK (ik) -> driving (arm_driver). The hardware has not arrived yet, so
-// the program runs end to end as a dry run without real hardware:
+// IK (ik) -> driving (arm_driver). The stub driver is the default:
 //
 //   color_sort --synthetic        synthetic detections + stub driver
 //   color_sort --image photo.jpg --calibration calib.txt
@@ -11,11 +10,9 @@
 //                                 one frame over HTTP (OpenCV only);
 //                                 --cycles <n> repeats capture and sort
 //
-// For real operation, replace:
-//   - Frame acquisition: --camera-url fetches one ESP32-CAM frame per
-//     cycle (default 1); continuous capture is not implemented.
-//   - Driver: a real ArmDriver implementation (to be added when the
-//     hardware arrives).
+// --port <device> selects the STS3215 driver over POSIX serial.
+// --arm-calibration <file> loads measured IK geometry and servo settings.
+// The servo settings apply when using the STS3215 driver.
 #include <charconv>
 #include <cstring>
 #include <exception>
@@ -96,7 +93,7 @@ buildSyntheticScene() {
 
 #ifdef COLOR_SORT_WITH_OPENCV
 // --- One-shot HTTP fetch for --camera-url -----------------------------
-constexpr int kHttpTimeoutMs = 10000;  // limit for connect + transfer
+constexpr int kHttpTimeoutMs = 10000;  // shared deadline for socket waits
 constexpr std::size_t kHttpMaxBytes = 16 * 1024 * 1024;
 
 using Deadline = std::chrono::steady_clock::time_point;
