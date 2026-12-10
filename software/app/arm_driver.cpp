@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <iostream>
+#include <stdexcept>
 
 namespace arm {
 
@@ -38,7 +39,15 @@ void StubArmDriver::disconnect() {
   std::cout << "[stub] disconnect\n";
 }
 
+void ArmDriver::validateJointAngles(const JointAngles& angles) {
+  if (!std::isfinite(angles.base) || !std::isfinite(angles.shoulder) ||
+      !std::isfinite(angles.elbow) || !std::isfinite(angles.wrist)) {
+    throw std::invalid_argument("moveJoints angles must be finite");
+  }
+}
+
 void StubArmDriver::moveJoints(const JointAngles& angles) {
+  validateJointAngles(angles);
   state_.joints["base"] = angles.base;
   state_.joints["shoulder"] = angles.shoulder;
   state_.joints["elbow"] = angles.elbow;
@@ -52,6 +61,9 @@ void StubArmDriver::moveJoints(const JointAngles& angles) {
 }
 
 void StubArmDriver::setWristRoll(double angle_deg) {
+  if (!std::isfinite(angle_deg)) {
+    throw std::invalid_argument("setWristRoll angle must be finite");
+  }
   state_.joints["wrist_roll"] = angle_deg;
   char buf[64];
   std::snprintf(buf, sizeof(buf), "wrist_roll=%.1f", angle_deg);
@@ -60,6 +72,9 @@ void StubArmDriver::setWristRoll(double angle_deg) {
 }
 
 void StubArmDriver::setGripper(double open_fraction) {
+  if (!std::isfinite(open_fraction)) {
+    throw std::invalid_argument("setGripper open fraction must be finite");
+  }
   open_fraction = std::max(0.0, std::min(1.0, open_fraction));
   state_.gripper_open = open_fraction;
   state_.joints["gripper"] = open_fraction * 90.0;  // virtual opening angle

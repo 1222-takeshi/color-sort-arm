@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -180,6 +181,57 @@ void testMoveJointsAndTorque() {
   CHECK(bus.torque_writes.size() == 12);
   for (size_t i = 6; i < bus.torque_writes.size(); ++i)
     CHECK(bus.torque_writes[i].second == 0);
+}
+
+template <typename Command>
+bool rejectsCommand(Command command) {
+  try {
+    command();
+  } catch (const std::invalid_argument&) {
+    return true;
+  }
+  return false;
+}
+
+void testNonFiniteCommands() {
+  FakeTransport bus = makeBus();
+  arm::Sts3215ArmDriver driver(bus);
+  driver.connect();
+  driver.setGripper(1.5);  // finite fraction still clamps to fully open
+  driver.setWristRoll(45);
+  const auto expected = lastSyncGoals(bus.written);
+  CHECK(expected.at(5) == 2560);
+  CHECK(expected.at(6) == 3072);
+  arm::StubArmDriver stub;
+  const auto state = stub.readState();
+
+  const auto reject = [&](auto command) {
+    bus.written.clear();
+    CHECK(rejectsCommand([&] { command(driver); }));
+    CHECK(bus.written.empty());
+    CHECK(rejectsCommand([&] { command(stub); }));
+    CHECK(stub.command_log.empty());
+    CHECK(stub.readState().joints == state.joints);
+    CHECK(stub.readState().gripper_open == state.gripper_open);
+  };
+  const double inf = std::numeric_limits<double>::infinity();
+  for (double bad : {std::numeric_limits<double>::quiet_NaN(), inf, -inf}) {
+    for (auto field : {&arm::JointAngles::base, &arm::JointAngles::shoulder,
+                       &arm::JointAngles::elbow, &arm::JointAngles::wrist}) {
+      arm::JointAngles angles{30, 20, -30, 10};
+      angles.*field = bad;
+      reject([&](arm::ArmDriver& arm) { arm.moveJoints(angles); });
+      // Wrist roll resends the cached goals for the four rejected joints.
+      driver.setWristRoll(45);
+      CHECK(lastSyncGoals(bus.written) == expected);
+    }
+    reject([&](arm::ArmDriver& arm) { arm.setWristRoll(bad); });
+    driver.setGripper(1.5);
+    CHECK(lastSyncGoals(bus.written) == expected);
+    reject([&](arm::ArmDriver& arm) { arm.setGripper(bad); });
+    driver.setWristRoll(45);
+    CHECK(lastSyncGoals(bus.written) == expected);
+  }
 }
 
 void testConnectFailure() {
@@ -650,6 +702,7 @@ void testGripperEndpointsStallAndDirection() {
 }  // namespace
 
 int main() {
+  testNonFiniteCommands();
   testConnectAndReadState();
   testMoveJointsAndTorque();
   testConnectFailure();

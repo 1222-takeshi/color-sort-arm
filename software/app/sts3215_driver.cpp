@@ -187,6 +187,7 @@ void Sts3215ArmDriver::waitForArrival(const std::vector<int>& ids,
 }
 
 void Sts3215ArmDriver::moveJoints(const JointAngles& angles) {
+  validateJointAngles(angles);
   setGoal(1, angles.base);
   setGoal(2, angles.shoulder);
   setGoal(3, angles.elbow);
@@ -195,11 +196,17 @@ void Sts3215ArmDriver::moveJoints(const JointAngles& angles) {
 }
 
 void Sts3215ArmDriver::setWristRoll(double angle_deg) {
+  if (!std::isfinite(angle_deg)) {
+    throw std::invalid_argument("setWristRoll angle must be finite");
+  }
   setGoal(5, angle_deg);
   sendGoals({5});
 }
 
 void Sts3215ArmDriver::setGripper(double open_fraction) {
+  if (!std::isfinite(open_fraction)) {
+    throw std::invalid_argument("setGripper open fraction must be finite");
+  }
   open_fraction = std::max(0.0, std::min(1.0, open_fraction));
   if (!connected_) throw std::runtime_error("STS3215 driver not connected");
   // Where this call starts from: gives the direction and the travel.
