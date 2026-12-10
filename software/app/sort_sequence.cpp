@@ -3,6 +3,7 @@
 #include <array>
 #include <iostream>
 #include <map>
+#include <stdexcept>
 
 #include "core/ik.h"
 
@@ -88,8 +89,14 @@ int runSorting(const std::vector<Detection>& detections,
   int done = 0;
   for (const Detection& det : detections) {
     if (interruptRequested()) throw InterruptedError();
-    const std::pair<double, double> world_xy =
-        calib.pixelToWorld(det.centroid_px.x, det.centroid_px.y);
+    std::pair<double, double> world_xy;
+    try {
+      world_xy = calib.pixelToWorld(det.centroid_px.x, det.centroid_px.y);
+    } catch (const std::exception& e) {
+      std::cerr << "warning: invalid detection, skipping (" << det.label
+                << "): " << e.what() << "\n";
+      continue;
+    }
     std::cout << "detected: " << det.label << " @ px(" << det.centroid_px.x
               << ", " << det.centroid_px.y << ") -> mm(" << world_xy.first
               << ", " << world_xy.second << ")\n";
