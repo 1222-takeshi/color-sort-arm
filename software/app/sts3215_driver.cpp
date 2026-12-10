@@ -7,6 +7,7 @@
 #include <deque>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 
 namespace arm {
 namespace {
@@ -24,6 +25,27 @@ constexpr double kStallMinTravelDeg = 1.0;
 std::vector<uint8_t> idList() { return {1, 2, 3, 4, 5, 6}; }
 
 }  // namespace
+
+Sts3215ArmDriver::Sts3215ArmDriver(ByteTransport& transport,
+                                   double tolerance_deg, int timeout_ms,
+                                   int poll_ms,
+                                   std::function<bool()> interrupted)
+    : transport_(transport),
+      tolerance_deg_(tolerance_deg),
+      move_timeout_ms_(timeout_ms),
+      poll_ms_(poll_ms),
+      interrupted_(std::move(interrupted)) {
+  if (!std::isfinite(tolerance_deg) || tolerance_deg < 0.0) {
+    throw std::invalid_argument(
+        "STS3215 tolerance_deg must be finite and non-negative");
+  }
+  if (timeout_ms <= 0) {
+    throw std::invalid_argument("STS3215 timeout_ms must be positive");
+  }
+  if (poll_ms <= 0 || poll_ms > timeout_ms) {
+    throw std::invalid_argument("STS3215 poll_ms must be in 1..timeout_ms");
+  }
+}
 
 void Sts3215ArmDriver::setCalibration(
     const std::array<JointCalibration, 6>& calibration) {

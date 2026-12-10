@@ -193,6 +193,33 @@ bool rejectsCommand(Command command) {
   return false;
 }
 
+void testInvalidArrivalWaitParameters() {
+  FakeTransport bus = makeBus();
+  const auto reject = [&](double tolerance, int timeout, int poll) {
+    CHECK(rejectsCommand([&] {
+      arm::Sts3215ArmDriver driver(bus, tolerance, timeout, poll);
+    }));
+    CHECK(bus.written.empty());
+  };
+  const double inf = std::numeric_limits<double>::infinity();
+  for (double bad : {std::numeric_limits<double>::quiet_NaN(), inf, -inf, -1.0}) {
+    reject(bad, 6000, 20);
+  }
+  for (int bad : {0, -1}) {
+    reject(2.0, bad, 20);
+    reject(2.0, 6000, bad);
+  }
+  reject(2.0, 1, 2);
+}
+
+void testArrivalWaitParameterBoundaries() {
+  FakeTransport bus = makeBus();
+  arm::Sts3215ArmDriver driver(bus, 0.0, 1, 1);
+  driver.connect();
+  driver.setWristRoll(45);
+  CHECK(bus.positions.at(5) == arm::angleToSteps(45));
+}
+
 void testNonFiniteCommands() {
   FakeTransport bus = makeBus();
   arm::Sts3215ArmDriver driver(bus);
@@ -702,6 +729,8 @@ void testGripperEndpointsStallAndDirection() {
 }  // namespace
 
 int main() {
+  testInvalidArrivalWaitParameters();
+  testArrivalWaitParameterBoundaries();
   testNonFiniteCommands();
   testConnectAndReadState();
   testMoveJointsAndTorque();
