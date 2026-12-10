@@ -39,3 +39,26 @@ The command prints a Markdown table and overall verdict. Exit codes are
 The table reports reached minus goal in degrees for operator review.
 Record the combined reference-pose observation and any stop events in the
 JSON. The table reports their recording and resolution status.
+
+## Convert a passing record
+
+Run from the repository root once the record grades as `PASS`:
+
+```sh
+python3 tools/session_records/convert_calibration_first_motion.py \
+  --wrist-roll-pose-deg <deg> path/to/record.json
+```
+
+The tool re-runs the grader, refuses non-`PASS` records, and prints
+deterministic JSON with logical-zero `reference_steps` and `sign_flip` for
+joints 1–5, measured gripper `closed_steps` and `open_steps` (not the
+half-open pose reading), and `arm_params` in millimetres. Exit codes are `0`
+on success and `2` on any non-`PASS`, malformed, unreadable, or out-of-range
+error (no JSON on stdout).
+
+> **Warning (`wrist_roll`):** The procedure does not define a reference-pose
+> angle for `wrist_roll`, so the operator must pass the angle used via
+> `--wrist-roll-pose-deg`. `wrist_pitch` converts from `-90` degrees (`1024`
+> steps), non-integer `wrist_roll` shifts round half away from zero to match
+> the driver, and out-of-range steps (`0..4095`) or equal gripper endpoints
+> error instead of clamping.
