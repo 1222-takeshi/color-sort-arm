@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "app/driver_calibration.h"
 #include "app/sts3215_driver.h"
 
 namespace {
@@ -404,6 +405,32 @@ std::array<arm::JointCalibration, 6> testCalibration() {
   return cal;
 }
 
+void testApplyDriverCalibration() {
+  FakeTransport bus = makeBus();
+  arm::Sts3215ArmDriver driver(bus, kTol, kTimeout, kPoll);
+  arm::DriverCalibration calibration;
+  calibration.joints = {{{2100, true}, {2200, false}, {2300, false},
+                         {2400, false}, {2500, false}}};
+  calibration.closed_steps = 2600;
+  calibration.open_steps = 1800;
+
+  arm::applyDriverCalibration(driver, calibration);
+  CHECK(bus.written.empty());
+  driver.connect();
+  arm::JointAngles angles;
+  angles.base = 45;
+  driver.moveJoints(angles);
+  driver.setWristRoll(0);
+  driver.setGripper(1.0);
+  const std::map<int, int> expected = {
+      {1, 2100 - 512}, {2, 2200}, {3, 2300}, {4, 2400}, {5, 2500}, {6, 1800}};
+  CHECK(lastSyncGoals(bus.written) == expected);
+  const auto state = driver.readState();
+  CHECK_NEAR(state.joints.at("gripper"), (1800 - 2048) * 360.0 / 4096);
+  driver.setGripper(0.0);
+  CHECK(lastSyncGoals(bus.written).at(6) == 2600);
+}
+
 void testCalibratedGoals() {
   FakeTransport bus = makeBus();
   arm::Sts3215ArmDriver driver(bus, kTol, kTimeout, kPoll);
@@ -636,6 +663,7 @@ int main() {
   testOpeningStallTimesOut();
   testRestlessGripperTimesOut();
   testArmStallStillThrows();
+  testApplyDriverCalibration();
   testCalibratedGoals();
   testCalibratedFeedback();
   testCalibratedGoalsClamp();

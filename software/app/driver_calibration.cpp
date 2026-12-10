@@ -9,6 +9,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "app/sts3215_driver.h"
+
 namespace arm {
 namespace {
 
@@ -220,6 +222,14 @@ DriverCalibration loadDriverCalibration(const std::filesystem::path& path) {
     throw std::runtime_error("Cannot read driver calibration: " + path.string());
   json.append(buffer, static_cast<std::size_t>(input.gcount()));
   return parseDriverCalibration(json);
+}
+
+void applyDriverCalibration(Sts3215ArmDriver& driver,
+                            const DriverCalibration& calibration) {
+  std::array<JointCalibration, 6> joints{};  // ID 6 keeps its default.
+  std::copy(calibration.joints.begin(), calibration.joints.end(), joints.begin());
+  driver.setCalibration(joints);
+  driver.setGripperEndpoints(calibration.closed_steps, calibration.open_steps);
 }
 
 }  // namespace arm
