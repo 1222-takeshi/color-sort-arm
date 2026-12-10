@@ -38,6 +38,25 @@ void Sts3215ArmDriver::setCalibration(
   calibration_ = calibration;
 }
 
+void Sts3215ArmDriver::setGripperEndpoints(int closed_steps, int open_steps) {
+  if (closed_steps < 0 || closed_steps >= kStepsPerRevolution) {
+    throw std::invalid_argument("STS3215 gripper endpoints: closed_steps " +
+                                std::to_string(closed_steps) +
+                                " outside 0..4095");
+  }
+  if (open_steps < 0 || open_steps >= kStepsPerRevolution) {
+    throw std::invalid_argument("STS3215 gripper endpoints: open_steps " +
+                                std::to_string(open_steps) +
+                                " outside 0..4095");
+  }
+  if (closed_steps == open_steps) {
+    throw std::invalid_argument(
+        "STS3215 gripper endpoints: closed_steps and open_steps must differ (" +
+        std::to_string(closed_steps) + ")");
+  }
+  gripper_endpoints_ = GripperEndpoints{closed_steps, open_steps};
+}
+
 std::vector<sts::StatusPacket> Sts3215ArmDriver::transact(
     const std::vector<uint8_t>& request, size_t expect, size_t param_len,
     int timeout_ms) {
@@ -185,9 +204,16 @@ void Sts3215ArmDriver::setGripper(double open_fraction) {
   if (!connected_) throw std::runtime_error("STS3215 driver not connected");
   // Where this call starts from: gives the direction and the travel.
   const ArmState start = readState();
-  // Provisional mapping, same convention as the stub (0..90 degrees);
-  // replaced by the measured endpoints from the #4 calibration.
-  setGoal(6, open_fraction * 90.0);
+  if (gripper_endpoints_) {
+    const int closed = gripper_endpoints_->closed_steps;
+    const int open = gripper_endpoints_->open_steps;
+    goals_[5] = static_cast<int>(
+        std::lround(closed + open_fraction * (open - closed)));
+  } else {
+    // Provisional mapping, same convention as the stub (0..90 degrees),
+    // used until setGripperEndpoints() is called.
+    setGoal(6, open_fraction * 90.0);
+  }
   // A gripper closing on an object stops short of its target by design.
   // A jam while opening must not pass, or the object is carried away.
   const bool closing = open_fraction < start.gripper_open;
@@ -215,8 +241,13 @@ ArmState Sts3215ArmDriver::readState() {
     state.joints[entry.first] =
         stepsToAngle(steps[id - 1], calibration_[id - 1]);
   }
-  state.gripper_open =
-      std::max(0.0, std::min(1.0, state.joints["gripper"] / 90.0));
+  double raw_open = state.joints["gripper"] / 90.0;
+  if (gripper_endpoints_) {
+    const double closed = gripper_endpoints_->closed_steps;
+    const double open = gripper_endpoints_->open_steps;
+    raw_open = (steps[5] - closed) / (open - closed);
+  }
+  state.gripper_open = std::max(0.0, std::min(1.0, raw_open));
   return state;
 }
 

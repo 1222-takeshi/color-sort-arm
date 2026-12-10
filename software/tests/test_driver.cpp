@@ -482,6 +482,144 @@ void testInvalidCalibrationIsRejectedWhole() {
   CHECK(lastSyncGoals(bus.written).at(1) == 0);
   CHECK(lastSyncGoals(bus.written).at(2) == 4095);
 }
+
+bool rejectsEndpoints(arm::Sts3215ArmDriver& driver, int closed, int open) {
+  try {
+    driver.setGripperEndpoints(closed, open);
+  } catch (const std::invalid_argument&) {
+    return true;
+  }
+  return false;
+}
+
+void testGripperEndpointsNormal() {
+  FakeTransport bus = makeBus();
+  arm::Sts3215ArmDriver driver(bus, kTol, kTimeout, kPoll);
+  driver.setGripperEndpoints(1800, 2600);
+  driver.connect();
+  driver.setGripper(0.0);
+  CHECK(lastSyncGoals(bus.written).at(6) == 1800);
+  driver.setGripper(0.5);
+  CHECK(lastSyncGoals(bus.written).at(6) == 2200);
+  driver.setGripper(1.0);
+  CHECK(lastSyncGoals(bus.written).at(6) == 2600);
+  driver.setGripper(-0.5);
+  CHECK(lastSyncGoals(bus.written).at(6) == 1800);
+  driver.setGripper(1.5);
+  CHECK(lastSyncGoals(bus.written).at(6) == 2600);
+  // Odd span checks rounding (1800 + 0.5 * 801 = 2200.5 -> 2201).
+  driver.setGripperEndpoints(1800, 2601);
+  driver.setGripper(0.5);
+  CHECK(lastSyncGoals(bus.written).at(6) == 2201);
+}
+
+void testGripperEndpointsReversed() {
+  FakeTransport bus = makeBus();
+  arm::Sts3215ArmDriver driver(bus, kTol, kTimeout, kPoll);
+  driver.setGripperEndpoints(2600, 1800);
+  driver.connect();
+  driver.setGripper(0.0);
+  CHECK(lastSyncGoals(bus.written).at(6) == 2600);
+  driver.setGripper(0.5);
+  CHECK(lastSyncGoals(bus.written).at(6) == 2200);
+  driver.setGripper(1.0);
+  CHECK(lastSyncGoals(bus.written).at(6) == 1800);
+  driver.setGripperEndpoints(2601, 1800);
+  driver.setGripper(0.5);
+  CHECK(lastSyncGoals(bus.written).at(6) == 2201);
+}
+
+void testGripperEndpointsFeedback() {
+  FakeTransport bus = makeBus();
+  arm::Sts3215ArmDriver driver(bus);
+  std::array<arm::JointCalibration, 6> cal{};
+  cal[5] = {2000, true};
+  driver.setCalibration(cal);
+  driver.setGripperEndpoints(1800, 2600);
+  driver.connect();
+  for (const auto& sample : std::array<std::pair<int, double>, 5>{
+           {{1800, 0.0}, {2200, 0.5}, {2600, 1.0}, {1700, 0.0}, {2700, 1.0}}}) {
+    bus.positions[6] = sample.first;
+    const arm::ArmState st = driver.readState();
+    CHECK_NEAR(st.gripper_open, sample.second);
+    CHECK_NEAR(st.joints.at("gripper"), arm::stepsToAngle(sample.first, cal[5]));
+  }
+  driver.setGripperEndpoints(2600, 1800);
+  for (const auto& sample : std::array<std::pair<int, double>, 5>{
+           {{2600, 0.0}, {2200, 0.5}, {1800, 1.0}, {2700, 0.0}, {1700, 1.0}}}) {
+    bus.positions[6] = sample.first;
+    const arm::ArmState st = driver.readState();
+    CHECK_NEAR(st.gripper_open, sample.second);
+    CHECK_NEAR(st.joints.at("gripper"), arm::stepsToAngle(sample.first, cal[5]));
+  }
+}
+
+void testInvalidGripperEndpointsRejected() {
+  FakeTransport bus = makeBus();
+  arm::Sts3215ArmDriver driver(bus, kTol, kTimeout, kPoll);
+  for (const auto& bad : std::array<std::pair<int, int>, 5>{
+           {{-1, 2000}, {4096, 2000}, {2000, -1}, {2000, 4096}, {2048, 2048}}}) {
+    CHECK(rejectsEndpoints(driver, bad.first, bad.second));
+  }
+  driver.connect();
+  // Still unset: provisional 0..90 deg mapping applies.
+  driver.setGripper(1.0);
+  CHECK(lastSyncGoals(bus.written).at(6) == arm::angleToSteps(90));
+  driver.setGripperEndpoints(1800, 2600);
+  for (const auto& bad : std::array<std::pair<int, int>, 3>{
+           {{-1, 2500}, {1900, 4096}, {2200, 2200}}}) {
+    CHECK(rejectsEndpoints(driver, bad.first, bad.second));
+  }
+  // Previous valid endpoints were not partially overwritten.
+  driver.setGripper(0.0);
+  CHECK(lastSyncGoals(bus.written).at(6) == 1800);
+  driver.setGripper(1.0);
+  CHECK(lastSyncGoals(bus.written).at(6) == 2600);
+  // Boundary endpoints 0 and 4095 are valid in either order.
+  driver.setGripperEndpoints(0, 4095);
+  driver.setGripper(0.0);
+  CHECK(lastSyncGoals(bus.written).at(6) == 0);
+  driver.setGripper(1.0);
+  CHECK(lastSyncGoals(bus.written).at(6) == 4095);
+  driver.setGripperEndpoints(4095, 0);
+  driver.setGripper(0.0);
+  CHECK(lastSyncGoals(bus.written).at(6) == 4095);
+  driver.setGripper(1.0);
+  CHECK(lastSyncGoals(bus.written).at(6) == 0);
+}
+
+void testGripperEndpointsStallAndDirection() {
+  for (const auto& ep : std::array<std::pair<int, int>, 2>{
+           {{1800, 2600}, {2600, 1800}}}) {
+    const int closed = ep.first;
+    const int open = ep.second;
+    const int step = closed < open ? 200 : -200;
+    {
+      FakeTransport bus = makeBus();
+      bus.positions[6] = open;
+      arm::Sts3215ArmDriver driver(bus, kTol, 1000, kPoll);
+      driver.setGripperEndpoints(closed, open);
+      driver.connect();
+      bus.stuck.insert(6);
+      bus.script[6] = {open, open - step, open - 2 * step, open - 3 * step};
+      CHECK(errorOf([&] { driver.setGripper(0.0); }).empty());
+      CHECK(bus.script[6].empty());
+    }
+    {
+      FakeTransport bus = makeBus();
+      bus.positions[6] = closed;
+      arm::Sts3215ArmDriver driver(bus, kTol, kTimeout, kPoll);
+      driver.setGripperEndpoints(closed, open);
+      driver.connect();
+      bus.stuck.insert(6);
+      bus.script[6] = {closed, closed + step, closed + 2 * step};
+      const std::string err = errorOf([&] { driver.setGripper(1.0); });
+      CHECK(contains(err, "timed out"));
+      CHECK(contains(err, "gripper"));
+      CHECK(bus.script[6].empty());
+    }
+  }
+}
 }  // namespace
 
 int main() {
@@ -502,6 +640,11 @@ int main() {
   testCalibratedFeedback();
   testCalibratedGoalsClamp();
   testInvalidCalibrationIsRejectedWhole();
+  testGripperEndpointsNormal();
+  testGripperEndpointsReversed();
+  testGripperEndpointsFeedback();
+  testInvalidGripperEndpointsRejected();
+  testGripperEndpointsStallAndDirection();
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   if (g_failures == 0) std::printf("ALL TESTS PASSED\n");
   return g_failures == 0 ? 0 : 1;
