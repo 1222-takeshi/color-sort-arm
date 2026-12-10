@@ -29,8 +29,11 @@ class PlaneCalibration {
       const std::vector<std::pair<double, double>>& world_points);
 
   // Convert a pixel coordinate (u, v) to a work-plane coordinate (x, y).
+  // Both conversions throw std::invalid_argument for non-finite inputs and
+  // std::runtime_error for near-zero denominators or non-finite calculations.
   std::pair<double, double> pixelToWorld(double u, double v) const;
   // Convert a work-plane coordinate (x, y) [mm] to a pixel coordinate.
+  // Also throws std::runtime_error if the homography is singular.
   std::pair<double, double> worldToPixel(double x, double y) const;
   // Batch version of pixelToWorld.
   std::vector<std::pair<double, double>> pixelsToWorld(
@@ -38,6 +41,9 @@ class PlaneCalibration {
 
   // Save/load in the plain-text format described in calibration.cpp.
   void save(const std::string& path) const;
+  // Requires one homography and both point sections, each with the four
+  // correspondences produced by compute(). Section order is flexible and
+  // '#' comments are allowed. Invalid files throw std::runtime_error.
   static PlaneCalibration load(const std::string& path);
 };
 

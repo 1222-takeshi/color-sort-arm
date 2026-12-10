@@ -9,7 +9,11 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <limits>
 #include <random>
+#include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -211,8 +215,8 @@ void testSaveLoadRoundtrip() {
   const auto b = loaded.pixelToWorld(320.0, 240.0);
   CHECK_NEAR(b.first, a.first, 1e-9);
   CHECK_NEAR(b.second, a.second, 1e-9);
-  CHECK(loaded.pixel_points.size() == 4);
-  CHECK(loaded.world_points.size() == 4);
+  CHECK(loaded.pixel_points == kPixelCorners);
+  CHECK(loaded.world_points == kWorldCorners);
   std::filesystem::remove(path);
 }
 
@@ -236,6 +240,78 @@ void testBatchConversion() {
     const auto single = calib.pixelToWorld(pts[i].first, pts[i].second);
     CHECK(out[i] == single);
   }
+}
+
+struct TempCalibFile {
+  std::filesystem::path path;
+  explicit TempCalibFile(const std::string& content)
+      : path(std::filesystem::temp_directory_path() /
+             "color_sort_test_calib_case.txt") {
+    std::ofstream out(path, std::ios::binary);
+    out.write(content.data(), static_cast<std::streamsize>(content.size()));
+  }
+  ~TempCalibFile() { std::filesystem::remove(path); }
+};
+
+arm::PlaneCalibration loadCalibrationText(const std::string& content) {
+  TempCalibFile file(content);
+  return arm::PlaneCalibration::load(file.path.string());
+}
+
+void testLoadValidVariations() {
+  const auto loaded = loadCalibrationText(
+      "# header\r\n"
+      "world_points 4 # reordered section\r\n1 2 3 4 5 6 7 8\r\n"
+      "homography\r\n+1 0 0\r\n0 1 0\r\n0 0 1\r\n"
+      "pixel_points 4\r\n1 2 3 4 5 6 7 8\r\n# trailing comment");
+  const std::vector<std::pair<double, double>> points = {
+      {1, 2}, {3, 4}, {5, 6}, {7, 8}};
+  CHECK(loaded.world_points == points);
+  CHECK(loaded.pixel_points == points);
+  CHECK_NEAR(loaded.pixelToWorld(2, 3).first, 2, 1e-9);
+  CHECK_NEAR(loaded.pixelToWorld(2, 3).second, 3, 1e-9);
+}
+
+void testLoadRejectsInvalidFiles() {
+  const std::string h = "homography 1 0 0 0 1 0 0 0 1\n";
+  const std::string p = "pixel_points 4 1 2 3 4 5 6 7 8\n";
+  const std::string w = "world_points 4 1 2 3 4 5 6 7 8\n";
+  const std::string complete = h + p + w;
+  const std::string invalid[] = {
+      "", "# only comments", p + w, h + w, h + p,
+      complete + h, complete + p, complete + w,
+      "homography 1 0 0 0 1 0 0 0",
+      "homography nan 0 0 0 1 0 0 0 1\n" + p + w,
+      "homography 1x 0 0 0 1 0 0 0 1\n" + p + w,
+      "homography 1 2 3 1 2 3 4 5 6\n" + p + w,
+      h + "pixel_points\n" + w,
+      h + "pixel_points 4.0 1 2 3 4 5 6 7 8\n" + w,
+      h + "pixel_points -1\n" + w,
+      h + "pixel_points 99999999999999999999999\n" + w,
+      h + "pixel_points 1000000000\n" + w,
+      h + "pixel_points 1 1 2\n" + w,
+      h + "pixel_points 4 1 2 3 4 5 6 7\n" + w,
+      h + p + "world_points 4 1 2 3 4 5 6 7",
+      h + p + "world_points 4 1 2 3 4 5 6 7 -inf",
+      complete + "extra", complete + '\0',
+  };
+  for (const auto& content : invalid) {
+    CHECK_THROWS_AS(loadCalibrationText(content), std::runtime_error);
+  }
+}
+
+void testHomographyRejectsInvalidProjection() {
+  arm::PlaneCalibration calibration;
+  // The forward and inverse denominators are u + 1 and 1 - x.
+  calibration.homography = {{{1, 0, 0}, {0, 1, 0}, {1, 0, 1}}};
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  CHECK_THROWS_AS(calibration.pixelToWorld(nan, 0), std::invalid_argument);
+  CHECK_THROWS_AS(calibration.worldToPixel(0, inf), std::invalid_argument);
+  CHECK_THROWS_AS(calibration.pixelToWorld(std::nextafter(-1.0, 0.0), 0),
+                  std::runtime_error);
+  CHECK_THROWS_AS(calibration.worldToPixel(std::nextafter(1.0, 0.0), 0),
+                  std::runtime_error);
 }
 
 void testAimCardinalDirections() {
@@ -307,6 +383,9 @@ int main() {
   testSaveLoadRoundtrip();
   testRequiresFourPoints();
   testBatchConversion();
+  testLoadValidVariations();
+  testLoadRejectsInvalidFiles();
+  testHomographyRejectsInvalidProjection();
 
   testAimCardinalDirections();
   testAimHeightVariations();

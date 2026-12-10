@@ -3,8 +3,11 @@
 #include <cmath>
 #include <fstream>
 #include <iomanip>
+#include <limits>
+#include <locale>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace arm {
@@ -40,8 +43,11 @@ std::array<double, 8> solveLinear8(std::array<std::array<double, 8>, 8> a,
   return x;
 }
 
+constexpr double kSingularityEps = 1e-15;
+constexpr int kCorrespondenceCount = 4;
+
 // Invert a 3x3 matrix via the adjugate. Throws std::runtime_error if the
-// matrix is singular.
+// matrix is singular or cannot be inverted to finite values.
 std::array<std::array<double, 3>, 3> invert3x3(
     const std::array<std::array<double, 3>, 3>& m) {
   const double a = m[0][0], b = m[0][1], c = m[0][2];
@@ -49,8 +55,11 @@ std::array<std::array<double, 3>, 3> invert3x3(
   const double g = m[2][0], h = m[2][1], i = m[2][2];
   const double det = a * (e * i - f * h) - b * (d * i - f * g) +
                      c * (d * h - e * g);
-  if (std::abs(det) < 1e-15) {
+  if (std::abs(det) < kSingularityEps) {
     throw std::runtime_error("homography matrix is singular");
+  }
+  if (!std::isfinite(det)) {
+    throw std::runtime_error("homography determinant is non-finite");
   }
   const double inv_det = 1.0 / det;
   std::array<std::array<double, 3>, 3> inv;
@@ -60,14 +69,59 @@ std::array<std::array<double, 3>, 3> invert3x3(
             (c * d - a * f) * inv_det};
   inv[2] = {(d * h - e * g) * inv_det, (b * g - a * h) * inv_det,
             (a * e - b * d) * inv_det};
+  for (const auto& row : inv) {
+    for (double value : row) {
+      if (!std::isfinite(value)) {
+        throw std::runtime_error("homography inverse is non-finite");
+      }
+    }
+  }
   return inv;
 }
 
 std::pair<double, double> applyHomography(
     const std::array<std::array<double, 3>, 3>& h, double px, double py) {
+  if (!std::isfinite(px) || !std::isfinite(py)) {
+    throw std::invalid_argument("homography input coordinates must be finite");
+  }
   const double w = h[2][0] * px + h[2][1] * py + h[2][2];
-  return {(h[0][0] * px + h[0][1] * py + h[0][2]) / w,
-          (h[1][0] * px + h[1][1] * py + h[1][2]) / w};
+  if (!std::isfinite(w) || std::abs(w) < kSingularityEps) {
+    throw std::runtime_error(
+        "homography denominator is near zero or non-finite");
+  }
+  const double x = (h[0][0] * px + h[0][1] * py + h[0][2]) / w;
+  const double y = (h[1][0] * px + h[1][1] * py + h[1][2]) / w;
+  if (!std::isfinite(x) || !std::isfinite(y)) {
+    throw std::runtime_error("homography produced non-finite coordinates");
+  }
+  return {x, y};
+}
+
+bool nextToken(std::istream& in, std::string& token) {
+  while (in >> token) {
+    if (token.front() != '#') return true;
+    in.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+  }
+  if (in.bad() || !in.eof()) {
+    throw std::runtime_error("failed while reading calibration file");
+  }
+  return false;
+}
+
+template <typename Number>
+Number readNumber(std::istream& in, const std::string& context) {
+  std::string token;
+  if (!nextToken(in, token)) {
+    throw std::runtime_error("missing value for " + context +
+                             " in calibration file");
+  }
+  std::istringstream number(token);
+  number.imbue(std::locale::classic());
+  Number value{};
+  if (!(number >> value) || !number.eof() || !std::isfinite(value)) {
+    throw std::runtime_error("invalid value for " + context + ": " + token);
+  }
+  return value;
 }
 
 }  // namespace
@@ -75,7 +129,8 @@ std::pair<double, double> applyHomography(
 PlaneCalibration PlaneCalibration::compute(
     const std::vector<std::pair<double, double>>& pixel_points,
     const std::vector<std::pair<double, double>>& world_points) {
-  if (pixel_points.size() != 4 || world_points.size() != 4) {
+  if (pixel_points.size() != kCorrespondenceCount ||
+      world_points.size() != kCorrespondenceCount) {
     throw std::invalid_argument(
         "homography computation requires exactly 4 point correspondences");
   }
@@ -86,7 +141,7 @@ PlaneCalibration PlaneCalibration::compute(
   //   h21*u + h22*v + h23 - h31*u*y - h32*v*y = y
   std::array<std::array<double, 8>, 8> a{};
   std::array<double, 8> b{};
-  for (int i = 0; i < 4; ++i) {
+  for (int i = 0; i < kCorrespondenceCount; ++i) {
     const double u = pixel_points[i].first;
     const double v = pixel_points[i].second;
     const double x = world_points[i].first;
@@ -114,6 +169,9 @@ std::pair<double, double> PlaneCalibration::pixelToWorld(double u,
 
 std::pair<double, double> PlaneCalibration::worldToPixel(double x,
                                                          double y) const {
+  if (!std::isfinite(x) || !std::isfinite(y)) {
+    throw std::invalid_argument("homography input coordinates must be finite");
+  }
   return applyHomography(invert3x3(homography), x, y);
 }
 
@@ -137,6 +195,7 @@ std::vector<std::pair<double, double>> PlaneCalibration::pixelsToWorld(
 void PlaneCalibration::save(const std::string& path) const {
   std::ofstream out(path);
   if (!out) throw std::runtime_error("cannot open for writing: " + path);
+  out.imbue(std::locale::classic());
   out << "# color-sort-arm plane calibration\n";
   out << std::setprecision(17);
   out << "homography\n";
@@ -154,30 +213,43 @@ void PlaneCalibration::save(const std::string& path) const {
 PlaneCalibration PlaneCalibration::load(const std::string& path) {
   std::ifstream in(path);
   if (!in) throw std::runtime_error("cannot open calibration file: " + path);
+  in.imbue(std::locale::classic());
   PlaneCalibration calib;
+  bool has_homography = false;
   std::string token;
-  while (in >> token) {
-    if (!token.empty() && token[0] == '#') {
-      std::string rest;
-      std::getline(in, rest);
-    } else if (token == "homography") {
-      for (int r = 0; r < 3; ++r)
-        for (int c = 0; c < 3; ++c) in >> calib.homography[r][c];
+  while (nextToken(in, token)) {
+    if (token == "homography") {
+      if (has_homography) {
+        throw std::runtime_error("duplicate homography section: " + path);
+      }
+      has_homography = true;
+      for (auto& row : calib.homography)
+        for (double& value : row) value = readNumber<double>(in, token);
     } else if (token == "pixel_points" || token == "world_points") {
-      std::size_t n = 0;
-      in >> n;
-      std::vector<std::pair<double, double>> points(n);
-      for (std::size_t i = 0; i < n; ++i) in >> points[i].first >> points[i].second;
-      if (token == "pixel_points")
-        calib.pixel_points = points;
-      else
-        calib.world_points = points;
+      auto& points = token == "pixel_points" ? calib.pixel_points
+                                            : calib.world_points;
+      if (!points.empty()) {
+        throw std::runtime_error("duplicate " + token + " section: " + path);
+      }
+      if (readNumber<int>(in, token + " count") != kCorrespondenceCount) {
+        throw std::runtime_error(token + " must contain exactly 4 points: " +
+                                 path);
+      }
+      points.resize(kCorrespondenceCount);
+      for (auto& point : points) {
+        point.first = readNumber<double>(in, token);
+        point.second = readNumber<double>(in, token);
+      }
     } else {
       throw std::runtime_error("unexpected token in calibration file: " +
                                token);
     }
   }
-  if (in.bad()) throw std::runtime_error("failed while reading: " + path);
+  if (!has_homography || calib.pixel_points.empty() ||
+      calib.world_points.empty()) {
+    throw std::runtime_error("incomplete calibration file: " + path);
+  }
+  (void)invert3x3(calib.homography);
   return calib;
 }
 
