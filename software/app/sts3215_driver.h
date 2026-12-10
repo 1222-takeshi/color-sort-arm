@@ -25,7 +25,6 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
-#include <utility>
 #include <vector>
 
 #include "app/arm_driver.h"
@@ -47,18 +46,16 @@ class ByteTransport {
 
 class Sts3215ArmDriver : public ArmDriver {
  public:
-  // The first three optional arguments bound the arrival wait after
-  // each goal. `interrupted` is polled during that wait; when it returns
-  // true the wait throws InterruptedError (default: never).
+  // Arrival tolerance must be finite and non-negative. Timeout and poll
+  // intervals must be positive, and poll must be at most timeout because
+  // the sleep uses the full poll interval even near the deadline.
+  // Invalid settings throw std::invalid_argument before transport use.
+  // If `interrupted` returns true during the wait, it throws
+  // InterruptedError (default: never).
   explicit Sts3215ArmDriver(ByteTransport& transport,
                             double tolerance_deg = 2.0, int timeout_ms = 6000,
                             int poll_ms = 20,
-                            std::function<bool()> interrupted = nullptr)
-      : transport_(transport),
-        tolerance_deg_(tolerance_deg),
-        move_timeout_ms_(timeout_ms),
-        poll_ms_(poll_ms),
-        interrupted_(std::move(interrupted)) {}
+                            std::function<bool()> interrupted = nullptr);
 
   // Per-joint calibration, indexed by servo ID - 1. Throws
   // std::invalid_argument, changing nothing, if any reference_steps is
