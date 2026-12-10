@@ -8,13 +8,15 @@
 //   color_sort --image photo.jpg --calibration calib.txt
 //                                 (only when built with OpenCV)
 //   color_sort --camera-url http://<host>/capture --calibration calib.txt
-//                                 one frame over HTTP (OpenCV only)
+//                                 one frame over HTTP (OpenCV only);
+//                                 --cycles <n> repeats capture and sort
 //
 // For real operation, replace:
 //   - Frame acquisition: --camera-url fetches one ESP32-CAM frame per
-//     run; continuous capture is not implemented.
+//     cycle (default 1); continuous capture is not implemented.
 //   - Driver: a real ArmDriver implementation (to be added when the
 //     hardware arrives).
+#include <charconv>
 #include <cstring>
 #include <exception>
 #include <iostream>
@@ -309,6 +311,17 @@ cv::Mat fetchFrame(const std::string& url) {
 }
 #endif
 
+// Parse a whole string as a positive int; empty on anything else.
+std::optional<int> parsePositiveInt(const char* text) {
+  const char* end = text + std::strlen(text);
+  int value = 0;
+  const auto result = std::from_chars(text, end, value);
+  if (result.ec != std::errc() || result.ptr != end || value <= 0) {
+    return std::nullopt;
+  }
+  return value;
+}
+
 void printUsage(const char* argv0) {
   std::cerr << "usage: " << argv0 << " --synthetic [options]\n"
             << "       " << argv0
@@ -317,6 +330,8 @@ void printUsage(const char* argv0) {
             << " --camera-url <url> --calibration <file> [options]\n"
             << "  --camera-url fetches one JPEG from http://host[:port]/path;\n"
             << "  it cannot be combined with --image.\n"
+            << "  --cycles <n> captures and sorts n times (positive integer,\n"
+            << "  default 1); values above 1 require --camera-url.\n"
             << "  --arm-calibration <file> loads arm geometry and servo JSON.\n"
             << "  In stub mode it affects IK and validates servo settings,\n"
             << "  which only apply with --port.\n"
@@ -334,6 +349,7 @@ int main(int argc, char** argv) {
   std::string calibration_path;
   const char* arm_calibration_path = nullptr;
   std::string port;
+  int cycles = 1;
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--synthetic") == 0) {
       synthetic = true;
@@ -348,6 +364,14 @@ int main(int argc, char** argv) {
       arm_calibration_path = argv[++i];
     } else if (std::strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
       port = argv[++i];
+    } else if (std::strcmp(argv[i], "--cycles") == 0 && i + 1 < argc) {
+      const std::optional<int> value = parsePositiveInt(argv[++i]);
+      if (!value) {
+        std::cerr << "--cycles requires a positive integer: " << argv[i]
+                  << "\n";
+        return 2;
+      }
+      cycles = *value;
     } else {
       printUsage(argv[0]);
       return 2;
@@ -359,6 +383,10 @@ int main(int argc, char** argv) {
                       static_cast<int>(!camera_url.empty());
   if (sources != 1) {
     printUsage(argv[0]);
+    return 2;
+  }
+  if (cycles > 1 && camera_url.empty()) {
+    std::cerr << "--cycles above 1 requires --camera-url\n";
     return 2;
   }
 
@@ -387,9 +415,10 @@ int main(int argc, char** argv) {
         return 2;
       }
 #ifdef COLOR_SORT_WITH_OPENCV
-      const cv::Mat frame = camera_url.empty() ? arm::loadImage(image_path)
-                                               : fetchFrame(camera_url);
-      detections = arm::detectColors(frame);
+      // Camera frames are captured per cycle, once the driver is up.
+      if (camera_url.empty()) {
+        detections = arm::detectColors(arm::loadImage(image_path));
+      }
       calib = arm::PlaneCalibration::load(calibration_path);
 #else
       std::cerr << "this build has no OpenCV support; "
@@ -402,6 +431,15 @@ int main(int argc, char** argv) {
     std::cerr << "error: " << e.what() << "\n";
     return 1;
   }
+
+  // Called once per cycle. A camera run captures a new frame each time;
+  // the other inputs have one fixed set and are limited to one cycle.
+  const arm::DetectionProvider provider = [&] {
+#ifdef COLOR_SORT_WITH_OPENCV
+    if (!camera_url.empty()) return arm::detectColors(fetchFrame(camera_url));
+#endif
+    return detections;
+  };
 
   arm::installInterruptHandler();
   // Without --port this is a dry run on the stub driver. With --port,
@@ -424,7 +462,7 @@ int main(int argc, char** argv) {
     driver->connect();
     const auto& params =
         arm_calibration ? arm_calibration->arm_params : arm::kDefaultParams;
-    done = arm::runSorting(detections, calib, *driver, params);
+    done = arm::runSortingCycles(cycles, provider, calib, *driver, params);
     driver->disconnect();
   } catch (const arm::InterruptedError&) {
     // Ctrl-C: torque off if possible, then exit 130.

@@ -49,6 +49,13 @@ the connection after the response; the fetch fails after 10 s otherwise
 (name resolution is not covered by that limit). `--camera-url` and
 `--image` are mutually exclusive.
 
+`--cycles <n>` (default 1) repeats capture, detection and sorting `n`
+times, fetching a new frame each time with no added delay; the reported
+count is the total over all cycles. Values above 1 require
+`--camera-url`. A failed fetch ends the run, and with `--port` torque-off
+is attempted. Objects already placed are not excluded from later frames,
+so any that remain in view can be picked again.
+
 `--calibration` takes the plain-text plane mapping written by
 `PlaneCalibration::save` in `core/calibration.cpp`.
 
