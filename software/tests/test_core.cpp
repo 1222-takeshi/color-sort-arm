@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <limits>
 #include <random>
 #include <utility>
 #include <vector>
@@ -140,6 +141,34 @@ void testCustomParamsChangeReach() {
   CHECK_NEAR(pose.x, 70.0, 1e-6);
   CHECK_NEAR(pose.y, 0.0, 1e-6);
   CHECK_NEAR(pose.z, 20.0, 1e-6);
+}
+
+void testInvalidIkInput() {
+  const double inf = std::numeric_limits<double>::infinity();
+  const auto check_target = [](double x, double y, double z, double pitch,
+                               const arm::ArmParams& params) {
+    CHECK_THROWS_AS(arm::solveIk(x, y, z, pitch, arm::ElbowMode::kUp, params),
+                    std::invalid_argument);
+    CHECK(!arm::isReachable(x, y, z, pitch, params));
+  };
+  for (double bad : {std::numeric_limits<double>::quiet_NaN(), inf, -inf}) {
+    check_target(bad, -40, 20, -90, arm::kDefaultParams);
+    check_target(170, bad, 20, -90, arm::kDefaultParams);
+    check_target(170, -40, bad, -90, arm::kDefaultParams);
+    check_target(170, -40, 20, bad, arm::kDefaultParams);
+  }
+  for (auto field : {&arm::ArmParams::link1, &arm::ArmParams::link2,
+                     &arm::ArmParams::link3, &arm::ArmParams::shoulder_z,
+                     &arm::ArmParams::shoulder_offset}) {
+    for (double bad : {std::numeric_limits<double>::quiet_NaN(), inf, -inf,
+                       0.0, -1.0}) {
+      if (field == &arm::ArmParams::shoulder_offset && std::isfinite(bad))
+        continue;
+      arm::ArmParams params;
+      params.*field = bad;
+      check_target(170, -40, 20, -90, params);
+    }
+  }
 }
 
 // ------------------------------------------------------- calibration --
@@ -292,6 +321,7 @@ void testAimLimits() {
 }  // namespace
 
 int main() {
+  testInvalidIkInput();
   testIkFkRoundtrip();
   testToolPitchRespected();
   testFkIkRoundtripFromAngles();

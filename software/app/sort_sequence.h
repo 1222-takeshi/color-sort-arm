@@ -19,8 +19,8 @@
 namespace arm {
 
 // Pick one object and carry it to the placement spot for its color.
-// Returns true on success; false (with a warning) for an unknown color
-// or an unreachable target. Throws InterruptedError.
+// Returns true on success. Warns and returns false for unknown colors,
+// invalid IK input, or unreachable targets. Throws InterruptedError.
 bool pickAndPlace(ArmDriver& driver, const std::string& label,
                   const std::pair<double, double>& world_xy,
                   const ArmParams& params = kDefaultParams);

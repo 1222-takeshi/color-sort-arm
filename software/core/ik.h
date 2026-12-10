@@ -63,7 +63,9 @@ enum class ElbowMode { kUp, kDown };
 //   x, y, z:    target position [mm]; origin is the base axis on the work
 //               plane.
 //   tool_pitch: absolute tool angle [degrees]; -90 points straight down.
-// Throws UnreachableError if the target cannot be reached.
+// Throws std::invalid_argument for non-finite target or arm parameters,
+// or if any link length or shoulder_z is non-positive.
+// Throws UnreachableError if a valid target cannot be reached.
 JointAngles solveIk(double x, double y, double z, double tool_pitch = -90.0,
                     ElbowMode elbow_mode = ElbowMode::kUp,
                     const ArmParams& params = kDefaultParams);
@@ -72,7 +74,7 @@ JointAngles solveIk(double x, double y, double z, double tool_pitch = -90.0,
 Pose forwardKinematics(const JointAngles& angles,
                        const ArmParams& params = kDefaultParams);
 
-// Reachability check that does not throw.
+// Returns false for invalid input or an unreachable target.
 bool isReachable(double x, double y, double z, double tool_pitch = -90.0,
                  const ArmParams& params = kDefaultParams);
 
