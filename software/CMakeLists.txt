@@ -80,6 +80,10 @@ target_link_libraries(driver_calibration_tests PRIVATE arm_app)
 target_compile_options(driver_calibration_tests PRIVATE -Wall -Wextra)
 add_test(NAME driver_calibration_tests COMMAND driver_calibration_tests)
 
+add_test(NAME cli_tests
+         COMMAND ${CMAKE_COMMAND} -DCOLOR_SORT=$<TARGET_FILE:color_sort>
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.cmake)
+
 if(OpenCV_FOUND)
   add_executable(vision_tests tests/test_color_detector.cpp)
   target_link_libraries(vision_tests PRIVATE arm_vision)

@@ -23,6 +23,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -350,7 +351,14 @@ int main(int argc, char** argv) {
   const char* arm_calibration_path = nullptr;
   std::string port;
   int cycles = 1;
+  std::set<std::string> seen;  // each option is allowed once
   for (int i = 1; i < argc; ++i) {
+    // Option values are consumed below via ++i, and an unknown option
+    // exits on first sight, so only a known option can repeat here.
+    if (!seen.insert(argv[i]).second) {
+      std::cerr << "duplicate option: " << argv[i] << "\n";
+      return 2;
+    }
     if (std::strcmp(argv[i], "--synthetic") == 0) {
       synthetic = true;
     } else if (std::strcmp(argv[i], "--image") == 0 && i + 1 < argc) {
