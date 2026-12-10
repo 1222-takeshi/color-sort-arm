@@ -31,7 +31,7 @@ target_compile_options(arm_proto PRIVATE -Wall -Wextra)
 
 # Driver boundary (stub implementation).
 add_library(arm_app app/arm_driver.cpp app/sts3215_driver.cpp
-            app/sort_sequence.cpp)
+            app/sort_sequence.cpp app/driver_calibration.cpp)
 if(UNIX)
   target_sources(arm_app PRIVATE app/serial_transport.cpp)
 endif()
