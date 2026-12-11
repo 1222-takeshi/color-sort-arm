@@ -30,6 +30,10 @@ When CMake finds OpenCV it builds the vision module and enables
 `--image` and `--camera-url`. The `--synthetic` mode constructs detections
 directly and works without OpenCV.
 
+CTest also runs the firmware host suites without a Pico SDK or hardware.
+`bridge_tests` covers the bridge ring buffer, `pan_tilt_tests` covers pan-tilt
+control, and `command_parser_tests` covers pan-tilt serial commands.
+
 When CMake finds a Python 3 interpreter, CTest also runs
 `session_record_tests`, covering session-record templates, graders, and
 calibration conversion without network or hardware access. Python 3 is
