@@ -43,6 +43,13 @@ optional. From `software/`, run the suite on its own with:
 (cd build && ctest -V -R '^session_record_tests$')
 ```
 
+With Python 3, `aim_harness_tests` also runs the
+[geometric aiming harness](../tools/aim_harness/README.md) against `aim_demo`:
+
+```sh
+(cd build && ctest -V -R '^aim_harness_tests$')
+```
+
 For real images (OpenCV build only):
 
 ```sh
