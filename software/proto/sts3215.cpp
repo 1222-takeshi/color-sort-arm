@@ -21,6 +21,9 @@ void checkSyncArgs(uint8_t data_len, const std::vector<uint8_t>& ids) {
 }  // namespace
 
 uint8_t checksum(const uint8_t* data, size_t len) {
+  if (data == nullptr && len != 0) {
+    throw std::invalid_argument("STS3215 checksum: null data");
+  }
   unsigned sum = 0;
   for (size_t i = 0; i < len; ++i) sum += data[i];
   return static_cast<uint8_t>(~sum & 0xFF);
@@ -66,10 +69,16 @@ std::optional<StatusPacket> parseStatus(const std::vector<uint8_t>& packet) {
 }
 
 uint16_t decodeU16(const uint8_t* le) {
+  if (le == nullptr) {
+    throw std::invalid_argument("STS3215 decodeU16: null input");
+  }
   return static_cast<uint16_t>(le[0] | (le[1] << 8));
 }
 
 void encodeU16(uint16_t value, uint8_t* le_out) {
+  if (le_out == nullptr) {
+    throw std::invalid_argument("STS3215 encodeU16: null output");
+  }
   le_out[0] = static_cast<uint8_t>(value & 0xFF);
   le_out[1] = static_cast<uint8_t>((value >> 8) & 0xFF);
 }
@@ -110,7 +119,12 @@ std::vector<uint8_t> syncReadPacket(uint8_t start_address, uint8_t data_len,
 }
 
 std::vector<StatusPacket> StreamParser::feed(const uint8_t* data, size_t len) {
-  buffer_.insert(buffer_.end(), data, data + len);
+  if (len != 0) {
+    if (data == nullptr) {
+      throw std::invalid_argument("STS3215 stream feed: null data");
+    }
+    buffer_.insert(buffer_.end(), data, data + len);
+  }
   std::vector<StatusPacket> out;
   for (;;) {
     size_t header = buffer_.size();

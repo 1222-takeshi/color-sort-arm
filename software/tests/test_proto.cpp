@@ -43,6 +43,13 @@ void testGoldenVectors() {
                               0x08, 0xC4}));
 }
 
+void testBytePointers() {
+  CHECK(sts::checksum(nullptr, 0) == 0xFF);
+  CHECK(rejects([] { sts::checksum(nullptr, 1); }));
+  CHECK(rejects([] { sts::decodeU16(nullptr); }));
+  CHECK(rejects([] { sts::encodeU16(0, nullptr); }));
+}
+
 void testLengthLimit() {
   // LEN = params + 2 is one byte, so 253 params is the maximum.
   const std::vector<uint8_t> max_params(253, 0);
@@ -156,6 +163,16 @@ void testStreamParser() {
     const auto out = p.feed(good.data() + 3, good.size() - 3);
     CHECK(out.size() == 1 && out[0].id == 1);
   }
+  {  // Empty and rejected feeds preserve a buffered packet prefix.
+    sts::StreamParser p;
+    CHECK(p.feed(good.data(), 3).empty());
+    CHECK(p.feed(nullptr, 0).empty());
+    CHECK(p.feed(std::vector<uint8_t>{}).empty());
+    CHECK(rejects([&p] { p.feed(nullptr, 1); }));
+    const auto out = p.feed(good.data() + 3, good.size() - 3);
+    CHECK(out.size() == 1 && out[0].id == 1 && out[0].error == 0 &&
+          out[0].params == (std::vector<uint8_t>{0x00, 0x08}));
+  }
   {  // two packets in one feed
     sts::StreamParser p;
     std::vector<uint8_t> stream = good;
@@ -169,6 +186,7 @@ void testStreamParser() {
 
 int main() {
   testGoldenVectors();
+  testBytePointers();
   testLengthLimit();
   testParseStatus();
   testSignedMagnitude();
