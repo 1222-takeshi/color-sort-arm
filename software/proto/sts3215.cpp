@@ -1,6 +1,24 @@
 #include "proto/sts3215.h"
 
+#include <set>
+#include <stdexcept>
+
 namespace sts {
+namespace {
+
+void checkSyncArgs(uint8_t data_len, const std::vector<uint8_t>& ids) {
+  if (data_len == 0) {
+    throw std::invalid_argument("STS3215 sync: data_len must be positive");
+  }
+  if (ids.empty()) {
+    throw std::invalid_argument("STS3215 sync: no servo IDs");
+  }
+  if (std::set<uint8_t>(ids.begin(), ids.end()).size() != ids.size()) {
+    throw std::invalid_argument("STS3215 sync: duplicate servo ID");
+  }
+}
+
+}  // namespace
 
 uint8_t checksum(const uint8_t* data, size_t len) {
   unsigned sum = 0;
@@ -10,6 +28,9 @@ uint8_t checksum(const uint8_t* data, size_t len) {
 
 std::vector<uint8_t> buildPacket(uint8_t id, uint8_t instruction,
                                  const std::vector<uint8_t>& params) {
+  if (params.size() > 253) {
+    throw std::invalid_argument("STS3215 packet: more than 253 param bytes");
+  }
   std::vector<uint8_t> packet = {0xFF, 0xFF, id,
                                  static_cast<uint8_t>(params.size() + 2),
                                  instruction};
@@ -63,15 +84,23 @@ std::vector<uint8_t> syncWritePacket(
     uint8_t start_address, uint8_t data_len,
     const std::vector<std::pair<uint8_t, std::vector<uint8_t>>>& items) {
   std::vector<uint8_t> params = {start_address, data_len};
+  std::vector<uint8_t> ids;
   for (const auto& item : items) {
+    if (item.second.size() != data_len) {
+      throw std::invalid_argument(
+          "STS3215 sync write: item data size differs from data_len");
+    }
+    ids.push_back(item.first);
     params.push_back(item.first);
     params.insert(params.end(), item.second.begin(), item.second.end());
   }
+  checkSyncArgs(data_len, ids);
   return buildPacket(kBroadcastId, kInstSyncWrite, params);
 }
 
 std::vector<uint8_t> syncReadPacket(uint8_t start_address, uint8_t data_len,
                                     const std::vector<uint8_t>& ids) {
+  checkSyncArgs(data_len, ids);
   std::vector<uint8_t> params = {start_address, data_len};
   params.insert(params.end(), ids.begin(), ids.end());
   return buildPacket(kBroadcastId, kInstSyncRead, params);

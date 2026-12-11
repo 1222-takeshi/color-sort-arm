@@ -41,6 +41,8 @@ inline constexpr int kTicksPerRev = 4096;
 uint8_t checksum(const uint8_t* data, size_t len);
 
 // Build an instruction packet: FF FF ID LEN INST PARAM... CHK.
+// Throws std::invalid_argument if there are more than 253 params,
+// because LEN (params + 2) is one byte. This applies to every builder.
 std::vector<uint8_t> buildPacket(uint8_t id, uint8_t instruction,
                                  const std::vector<uint8_t>& params = {});
 
@@ -56,12 +58,16 @@ struct StatusPacket {
 };
 
 // SYNC_WRITE (broadcast): per servo, ID + data_len bytes starting at
-// start_address. Each item's data must have exactly data_len bytes.
+// start_address. Throws std::invalid_argument unless data_len is
+// positive, items is non-empty, each item's data has exactly data_len
+// bytes and no ID repeats.
 std::vector<uint8_t> syncWritePacket(
     uint8_t start_address, uint8_t data_len,
     const std::vector<std::pair<uint8_t, std::vector<uint8_t>>>& items);
 
 // SYNC_READ request (broadcast): start_address, bytes per servo, IDs.
+// Throws std::invalid_argument unless data_len is positive and ids is
+// non-empty without repeats.
 std::vector<uint8_t> syncReadPacket(uint8_t start_address, uint8_t data_len,
                                     const std::vector<uint8_t>& ids);
 
