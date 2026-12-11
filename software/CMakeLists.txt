@@ -49,7 +49,7 @@ if(OpenCV_FOUND)
 endif()
 
 # Driver for the geometric aiming harness.
-add_executable(aim_demo EXCLUDE_FROM_ALL ../tools/aim_harness/aim_demo.cpp)
+add_executable(aim_demo ../tools/aim_harness/aim_demo.cpp)
 target_link_libraries(aim_demo PRIVATE arm_core)
 target_compile_options(aim_demo PRIVATE -Wall -Wextra)
 
@@ -101,6 +101,10 @@ if(Python3_Interpreter_FOUND)
            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/..")
   set_tests_properties(session_record_tests PROPERTIES
                        ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
+  add_test(NAME aim_harness_tests
+           COMMAND Python3::Interpreter
+                   "${CMAKE_CURRENT_SOURCE_DIR}/../tools/aim_harness/grade.py"
+                   $<TARGET_FILE:aim_demo>)
 endif()
 
 if(OpenCV_FOUND)
