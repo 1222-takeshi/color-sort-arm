@@ -96,6 +96,32 @@ void testSyncPackets() {
                                     0x06, 0x01, 0x02, 0x38}));
 }
 
+void testSyncRejects() {
+  using sts::syncReadPacket;
+  using sts::syncWritePacket;
+  // SYNC_WRITE: zero data_len, no items, short or long data, repeated ID.
+  CHECK(rejects([] { syncWritePacket(41, 0, {{1, {}}}); }));
+  CHECK(rejects([] { syncWritePacket(41, 2, {}); }));
+  CHECK(rejects([] { syncWritePacket(41, 2, {{1, {0, 0}}, {2, {0}}}); }));
+  CHECK(rejects([] { syncWritePacket(41, 2, {{1, {0, 0, 0}}}); }));
+  CHECK(rejects([] { syncWritePacket(41, 1, {{1, {0}}, {1, {0}}}); }));
+  // SYNC_READ: zero data_len, no IDs, repeated ID.
+  CHECK(rejects([] { syncReadPacket(56, 0, {1}); }));
+  CHECK(rejects([] { syncReadPacket(56, 6, {}); }));
+  CHECK(rejects([] { syncReadPacket(56, 6, {1, 2, 1}); }));
+  // The overall LEN limit applies: 2 + (1 + 250) = 253 params fit.
+  CHECK(syncWritePacket(0, 250, {{1, std::vector<uint8_t>(250, 0)}})[3] ==
+        0xFF);
+  CHECK(rejects(
+      [] { syncWritePacket(0, 251, {{1, std::vector<uint8_t>(251, 0)}}); }));
+  // 2 + 251 IDs = 253 params fit.
+  std::vector<uint8_t> ids;
+  for (int id = 0; id < 251; ++id) ids.push_back(static_cast<uint8_t>(id));
+  CHECK(syncReadPacket(56, 6, ids)[3] == 0xFF);
+  ids.push_back(251);
+  CHECK(rejects([&ids] { syncReadPacket(56, 6, ids); }));
+}
+
 void testStreamParser() {
   const std::vector<uint8_t> good = {0xFF, 0xFF, 0x01, 0x04,
                                      0x00, 0x00, 0x08, 0xF2};  // id 1
@@ -139,6 +165,7 @@ int main() {
   testParseStatus();
   testSignedMagnitude();
   testSyncPackets();
+  testSyncRejects();
   testStreamParser();
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   if (g_failures == 0) std::printf("ALL TESTS PASSED\n");
