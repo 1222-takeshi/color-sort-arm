@@ -7,6 +7,28 @@ torque on, the present position moves toward the goal at 600 steps/s.
 Instruction and reply logs are JSON Lines, with a request number linking
 each reply to its instruction.
 
+## Opt-in CTest suite
+
+From the repository root, configure a separate build and run the three
+bus harnesses:
+
+```sh
+cmake -S software -B /tmp/color-sort-bus-build -DENABLE_BUS_HARNESSES=ON
+cmake --build /tmp/color-sort-bus-build
+(cd /tmp/color-sort-bus-build && ctest -L '^bus_harness$' --output-on-failure)
+```
+
+`ENABLE_BUS_HARNESSES` defaults to `OFF`. The PTY check, SIGINT check,
+and synthetic rehearsal require a native Unix build, PTYs, and Python
+3.8 or newer with its standard library. They use the built `color_sort`
+binary and run one at a time even with parallel CTest. No OpenCV,
+hardware, or network access is needed.
+
+Allow about a minute for the suite on DGX Spark. macOS verification is
+still needed.
+
+## Standalone PTY check
+
 From the repository root, build and run the check with:
 
 ```sh
