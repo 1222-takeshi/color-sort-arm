@@ -78,8 +78,9 @@ std::optional<StatusPacket> parseStatus(const std::vector<uint8_t>& packet);
 uint16_t decodeU16(const uint8_t* le);  // little-endian
 void encodeU16(uint16_t value, uint8_t* le_out);
 
-// Sign-magnitude decoding: bit `sign_bit` is the sign, the rest is the
-// magnitude (position/speed use bit 15, load uses bit 10).
+// Bit `sign_bit` is the sign. Lower bits form the magnitude, and higher
+// bits are ignored. Position/speed use bit 15, and load uses bit 10.
+// Throws std::invalid_argument unless sign_bit is in [0, 15].
 int decodeSignedMagnitude(uint16_t value, int sign_bit = 15);
 
 // Incremental parser for a status-packet byte stream (the host side

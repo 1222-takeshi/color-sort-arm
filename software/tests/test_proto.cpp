@@ -79,6 +79,14 @@ void testSignedMagnitude() {
   CHECK(sts::decodeSignedMagnitude(0x83FF) == -1023);
   CHECK(sts::decodeSignedMagnitude(0x0401, 10) == -1);
   CHECK(sts::decodeSignedMagnitude(0x03FF, 10) == 1023);
+  CHECK(sts::decodeSignedMagnitude(0xFC01, 10) == -1);
+  CHECK(sts::decodeSignedMagnitude(0xFFFE, 0) == 0);
+  CHECK(sts::decodeSignedMagnitude(0xFFFF, 0) == 0);
+  CHECK(sts::decodeSignedMagnitude(0x7FFF, 15) == 32767);
+  CHECK(sts::decodeSignedMagnitude(0xFFFF, 15) == -32767);
+  CHECK(rejects([] { sts::decodeSignedMagnitude(0xFFFF, -1); }));
+  CHECK(rejects([] { sts::decodeSignedMagnitude(0xFFFF, 16); }));
+  CHECK(rejects([] { sts::decodeSignedMagnitude(0xFFFF, 1000); }));
 }
 void testSyncPackets() {
   // SYNC_WRITE from ACC (41), 7 bytes for servo 1:

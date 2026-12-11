@@ -75,6 +75,9 @@ void encodeU16(uint16_t value, uint8_t* le_out) {
 }
 
 int decodeSignedMagnitude(uint16_t value, int sign_bit) {
+  if (sign_bit < 0 || sign_bit > 15) {
+    throw std::invalid_argument("STS3215 sign_bit must be between 0 and 15");
+  }
   const uint16_t sign_mask = static_cast<uint16_t>(1u << sign_bit);
   const int magnitude = value & (sign_mask - 1);
   return (value & sign_mask) ? -magnitude : magnitude;
