@@ -32,7 +32,7 @@ target_compile_options(arm_proto PRIVATE -Wall -Wextra)
 # Driver boundary (stub implementation).
 add_library(arm_app app/arm_driver.cpp app/sts3215_driver.cpp
             app/sort_sequence.cpp app/driver_calibration.cpp
-            app/http_response.cpp vision/hsv_ranges.cpp)
+            app/http_response.cpp app/camera_url.cpp vision/hsv_ranges.cpp)
 if(UNIX)
   target_sources(arm_app PRIVATE app/serial_transport.cpp)
 endif()
@@ -95,6 +95,11 @@ add_executable(http_response_tests tests/test_http_response.cpp)
 target_link_libraries(http_response_tests PRIVATE arm_app)
 target_compile_options(http_response_tests PRIVATE -Wall -Wextra)
 add_test(NAME http_response_tests COMMAND http_response_tests)
+
+add_executable(camera_url_tests tests/test_camera_url.cpp)
+target_link_libraries(camera_url_tests PRIVATE arm_app)
+target_compile_options(camera_url_tests PRIVATE -Wall -Wextra)
+add_test(NAME camera_url_tests COMMAND camera_url_tests)
 
 add_executable(hsv_ranges_tests tests/test_hsv_ranges.cpp)
 target_link_libraries(hsv_ranges_tests PRIVATE arm_app)
