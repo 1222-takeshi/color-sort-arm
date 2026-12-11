@@ -62,6 +62,11 @@ void checkPty() {
   const uint8_t byte = 0xA5;
   check(::write(master, &byte, 1) == 1, "send byte from PTY master");
   check(serial.readSome(1000) == std::vector<uint8_t>{byte}, "read byte from PTY");
+  check(serial.readSome(10).empty(), "read timeout must be empty");
+  check(serial.readSome(0).empty(), "zero timeout must be valid");
+  check(::write(master, &byte, 1) == 1, "queue byte for zero-timeout read");
+  check(serial.readSome(0) == std::vector<uint8_t>{byte},
+        "zero timeout can read ready data");
   serial.write({byte});
   fd_set readable;
   FD_ZERO(&readable);
@@ -71,6 +76,8 @@ void checkPty() {
         "wait for transport output");
   uint8_t received = 0;
   check(::read(master, &received, 1) == 1 && received == byte, "write byte to PTY");
+  expectThrow<std::invalid_argument>([&] { serial.readSome(-1); },
+                                     "negative timeout must be rejected");
   ::close(master);
 }
 
