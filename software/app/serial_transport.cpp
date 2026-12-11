@@ -97,7 +97,9 @@ std::vector<uint8_t> SerialTransport::readSome(int timeout_ms) {
       throw std::runtime_error(sysError("serial select for read"));
     if (ready > 0) {
       const ssize_t n = ::read(fd_, buf, sizeof(buf));
-      if (n >= 0) return std::vector<uint8_t>(buf, buf + n);
+      if (n > 0) return std::vector<uint8_t>(buf, buf + n);
+      if (n == 0)
+        throw std::runtime_error("serial read: EOF (device disconnected)");
       if (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK)
         throw std::runtime_error(sysError("serial read"));
     }

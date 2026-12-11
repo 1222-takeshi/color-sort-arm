@@ -78,7 +78,10 @@ void checkPty() {
   check(::read(master, &received, 1) == 1 && received == byte, "write byte to PTY");
   expectThrow<std::invalid_argument>([&] { serial.readSome(-1); },
                                      "negative timeout must be rejected");
-  ::close(master);
+  check(::close(master) == 0, "close PTY master");
+  // A closed peer reads as EOF (0) or EIO, depending on the platform.
+  expectThrow<std::runtime_error>([&] { serial.readSome(1000); },
+                                  "closed peer must not look like a timeout");
 }
 
 }  // namespace
