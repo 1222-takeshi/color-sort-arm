@@ -32,7 +32,7 @@ target_compile_options(arm_proto PRIVATE -Wall -Wextra)
 # Driver boundary (stub implementation).
 add_library(arm_app app/arm_driver.cpp app/sts3215_driver.cpp
             app/sort_sequence.cpp app/driver_calibration.cpp
-            app/http_response.cpp)
+            app/http_response.cpp vision/hsv_ranges.cpp)
 if(UNIX)
   target_sources(arm_app PRIVATE app/serial_transport.cpp)
 endif()
@@ -96,8 +96,14 @@ target_link_libraries(http_response_tests PRIVATE arm_app)
 target_compile_options(http_response_tests PRIVATE -Wall -Wextra)
 add_test(NAME http_response_tests COMMAND http_response_tests)
 
+add_executable(hsv_ranges_tests tests/test_hsv_ranges.cpp)
+target_link_libraries(hsv_ranges_tests PRIVATE arm_app)
+target_compile_options(hsv_ranges_tests PRIVATE -Wall -Wextra)
+add_test(NAME hsv_ranges_tests COMMAND hsv_ranges_tests)
+
 add_test(NAME cli_tests
          COMMAND ${CMAKE_COMMAND} -DCOLOR_SORT=$<TARGET_FILE:color_sort>
+                 -DWITH_OPENCV=${OpenCV_FOUND}
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.cmake)
 
 find_package(Python3 QUIET COMPONENTS Interpreter)
