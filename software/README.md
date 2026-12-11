@@ -30,6 +30,15 @@ When CMake finds OpenCV it builds the vision module and enables
 `--image` and `--camera-url`. The `--synthetic` mode constructs detections
 directly and works without OpenCV.
 
+When CMake finds a Python 3 interpreter, CTest also runs
+`session_record_tests`, covering session-record templates, graders, and
+calibration conversion without network or hardware access. Python 3 is
+optional. From `software/`, run the suite on its own with:
+
+```sh
+(cd build && ctest -V -R '^session_record_tests$')
+```
+
 For real images (OpenCV build only):
 
 ```sh
