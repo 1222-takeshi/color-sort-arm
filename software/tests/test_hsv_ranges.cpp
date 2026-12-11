@@ -65,7 +65,12 @@ void verify(const std::vector<arm::ColorRange>& colors) {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  // Optional: verify an exported record file against the fixture ranges.
+  if (argc == 2) {
+    verify(arm::loadHsvRanges(argv[1]));
+    return failures == 0 ? 0 : 1;
+  }
   const std::filesystem::path path = "synthetic_hsv_ranges.json";
   {
     std::ofstream output(path, std::ios::binary);
