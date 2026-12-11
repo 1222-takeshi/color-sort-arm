@@ -8,30 +8,38 @@
 #include <cerrno>
 #include <cstring>
 #include <stdexcept>
+#include <string_view>
 
 namespace arm {
 namespace {
-std::string sysError(const std::string& what) {
-  return what + ": " + std::strerror(errno);
+std::string sysError(std::string_view what, const std::string& device = {}) {
+  const int error = errno;
+  return std::string(what) + device + ": " + std::strerror(error);
 }
 }  // namespace
 
 SerialTransport::SerialTransport(const std::string& device, int baud) {
+  if (baud <= 0) throw std::invalid_argument("serial baud must be positive");
   fd_ = ::open(device.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
-  if (fd_ < 0) throw std::runtime_error(sysError("open " + device));
-  termios tio{};
-  if (tcgetattr(fd_, &tio) != 0)
-    throw std::runtime_error(sysError("tcgetattr " + device));
-  cfmakeraw(&tio);
-  // 1 Mbps is a standard speed on Linux (B1000000) and macOS
-  // (cfsetspeed maps it through the driver ioctl).
-  if (cfsetspeed(&tio, baud) != 0)
-    throw std::runtime_error(sysError("cfsetspeed"));
-  tio.c_cflag |= (CLOCAL | CREAD);
-  tio.c_cflag &= ~CRTSCTS;
-  if (tcsetattr(fd_, TCSANOW, &tio) != 0)
-    throw std::runtime_error(sysError("tcsetattr " + device));
-  flushInput();
+  if (fd_ < 0) throw std::runtime_error(sysError("open ", device));
+  try {
+    termios tio{};
+    if (tcgetattr(fd_, &tio) != 0)
+      throw std::runtime_error(sysError("tcgetattr ", device));
+    cfmakeraw(&tio);
+    // 1 Mbps is a standard speed on Linux (B1000000) and macOS
+    // (cfsetspeed maps it through the driver ioctl).
+    if (cfsetspeed(&tio, baud) != 0)
+      throw std::runtime_error(sysError("cfsetspeed"));
+    tio.c_cflag |= (CLOCAL | CREAD);
+    tio.c_cflag &= ~CRTSCTS;
+    if (tcsetattr(fd_, TCSANOW, &tio) != 0)
+      throw std::runtime_error(sysError("tcsetattr ", device));
+    flushInput();
+  } catch (...) {
+    ::close(fd_);
+    throw;
+  }
 }
 
 SerialTransport::~SerialTransport() {
