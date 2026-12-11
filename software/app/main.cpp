@@ -49,6 +49,7 @@
 
 #include <opencv2/imgcodecs.hpp>
 
+#include "app/http_response.h"
 #include "vision/color_detector.h"
 #endif
 
@@ -223,14 +224,13 @@ std::string httpGet(const std::string& url) {
 
   std::string response;
   char buf[4096];
-  long content_length = -1;  // parsed once the header block is complete
+  arm::HttpResponseParser parser;
   for (;;) {
     if (!waitFor(sock.fd, POLLIN, deadline)) {
       throw std::runtime_error(std::string("receive: ") +
                                std::strerror(errno));
     }
     const ssize_t n = ::recv(sock.fd, buf, sizeof(buf), 0);
-    if (n == 0) break;  // EOF
     if (n < 0) {
       if (errno == EAGAIN || errno == EINTR) continue;
       throw std::runtime_error(std::string("receive: ") +
@@ -240,61 +240,14 @@ std::string httpGet(const std::string& url) {
     if (response.size() > kHttpMaxBytes) {
       throw std::runtime_error("response too large from " + url);
     }
-    // With a Content-Length, stop as soon as the body is complete:
-    // a server is not required to close the connection (the ESP32-CAM
-    // httpd may keep it alive).
-    const std::size_t he = response.find("\r\n\r\n");
-    if (he != std::string::npos) {
-      if (content_length < 0) {
-        std::string h = response.substr(0, he);
-        std::transform(h.begin(), h.end(), h.begin(), [](char c) {
-          return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a')
-                                      : c;
-        });
-        const std::size_t cp = h.find("\r\ncontent-length:");
-        if (cp != std::string::npos) {
-          content_length = std::strtol(h.c_str() + cp + 17, nullptr, 10);
-        } else {
-          content_length = -2;  // header seen, no Content-Length
-        }
+    try {
+      if (const auto body = parser.parse(response, n == 0)) {
+        return std::string(*body);
       }
-      if (content_length >= 0 &&
-          response.size() - (he + 4) >=
-              static_cast<std::size_t>(content_length)) {
-        break;
-      }
+    } catch (const std::runtime_error& e) {
+      throw std::runtime_error(std::string(e.what()) + " from " + url);
     }
   }
-
-  const std::size_t header_end = response.find("\r\n\r\n");
-  if (header_end == std::string::npos) {
-    throw std::runtime_error("incomplete HTTP response from " + url);
-  }
-  const std::string status = response.substr(0, response.find("\r\n"));
-  const std::size_t space = status.find(' ');
-  if (status.compare(0, 5, "HTTP/") != 0 || space == std::string::npos ||
-      status.compare(space + 1, 3, "200") != 0) {
-    throw std::runtime_error("HTTP request failed (" + status + "): " + url);
-  }
-  // Chunk framing would corrupt the JPEG and is not decoded here.
-  std::string headers = response.substr(0, header_end);
-  std::transform(headers.begin(), headers.end(), headers.begin(), [](char c) {
-    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-  });
-  if (headers.find("\r\ntransfer-encoding:") != std::string::npos) {
-    throw std::runtime_error("unsupported Transfer-Encoding from " + url);
-  }
-  std::string body = response.substr(header_end + 4);
-  if (content_length >= 0) {
-    if (body.size() < static_cast<std::size_t>(content_length)) {
-      throw std::runtime_error("truncated response body from " + url);
-    }
-    body.resize(static_cast<std::size_t>(content_length));
-  }
-  if (body.empty()) {
-    throw std::runtime_error("empty response body from " + url);
-  }
-  return body;
 }
 
 // Fetch one JPEG from the camera and decode it to a BGR frame.

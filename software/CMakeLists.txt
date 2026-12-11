@@ -31,7 +31,8 @@ target_compile_options(arm_proto PRIVATE -Wall -Wextra)
 
 # Driver boundary (stub implementation).
 add_library(arm_app app/arm_driver.cpp app/sts3215_driver.cpp
-            app/sort_sequence.cpp app/driver_calibration.cpp)
+            app/sort_sequence.cpp app/driver_calibration.cpp
+            app/http_response.cpp)
 if(UNIX)
   target_sources(arm_app PRIVATE app/serial_transport.cpp)
 endif()
@@ -89,6 +90,11 @@ if(UNIX)
   target_compile_options(serial_transport_tests PRIVATE -Wall -Wextra)
   add_test(NAME serial_transport_tests COMMAND serial_transport_tests)
 endif()
+
+add_executable(http_response_tests tests/test_http_response.cpp)
+target_link_libraries(http_response_tests PRIVATE arm_app)
+target_compile_options(http_response_tests PRIVATE -Wall -Wextra)
+add_test(NAME http_response_tests COMMAND http_response_tests)
 
 add_test(NAME cli_tests
          COMMAND ${CMAKE_COMMAND} -DCOLOR_SORT=$<TARGET_FILE:color_sort>

@@ -65,10 +65,15 @@ To sort from one frame fetched over HTTP (e.g. the ESP32-CAM's
 
 Use `http://host[:port]/path` (defaults to port 80 and path `/`).
 HTTPS, authentication, redirects, IPv6 literals and `Transfer-Encoding`
-(including chunked responses) are unsupported. With `Content-Length`,
-the fetch finishes as soon as the declared body arrives, even if the
-connection stays open. Early EOF is an error. Without `Content-Length`,
-the fetch reads the body until the server closes the connection.
+(including chunked responses) are unsupported. The fetch requires a
+well-formed HTTP/1.0 or HTTP/1.1 status line with status 200, CRLF-delimited
+headers, and a nonempty body. If present, `Content-Length` must occur once
+(case-insensitive) and contain only decimal digits apart from surrounding
+spaces or tabs. The fetch finishes as soon as the declared body arrives,
+even if the connection stays open. Early EOF is an error, and any extra
+bytes already received are discarded. Without `Content-Length`, the fetch
+reads the body until the server closes the connection. The 16 MiB limit
+applies to all received bytes, including headers.
 The 10 s deadline is shared by the connect, send and receive waits for
 each fetch. Blocking name resolution can outlast the deadline, which
 is set before resolution starts. Image decoding happens after the fetch.
