@@ -1,5 +1,7 @@
 #include "proto/sts3215.h"
 
+#include <stdexcept>
+
 namespace sts {
 
 uint8_t checksum(const uint8_t* data, size_t len) {
@@ -10,6 +12,9 @@ uint8_t checksum(const uint8_t* data, size_t len) {
 
 std::vector<uint8_t> buildPacket(uint8_t id, uint8_t instruction,
                                  const std::vector<uint8_t>& params) {
+  if (params.size() > 253) {
+    throw std::invalid_argument("STS3215 packet: more than 253 param bytes");
+  }
   std::vector<uint8_t> packet = {0xFF, 0xFF, id,
                                  static_cast<uint8_t>(params.size() + 2),
                                  instruction};

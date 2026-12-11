@@ -41,6 +41,8 @@ inline constexpr int kTicksPerRev = 4096;
 uint8_t checksum(const uint8_t* data, size_t len);
 
 // Build an instruction packet: FF FF ID LEN INST PARAM... CHK.
+// Throws std::invalid_argument if there are more than 253 params,
+// because LEN (params + 2) is one byte. This applies to every builder.
 std::vector<uint8_t> buildPacket(uint8_t id, uint8_t instruction,
                                  const std::vector<uint8_t>& params = {});
 

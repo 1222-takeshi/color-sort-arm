@@ -3,6 +3,7 @@
 // checked against the org-side implementation (see
 // docs/pico_bridge_design.md). Assert-style, no dependencies.
 #include <cstdio>
+#include <stdexcept>
 #include <vector>
 
 #include "proto/sts3215.h"
@@ -19,6 +20,16 @@ void report(bool ok, const char* expr, int line) {
 }
 #define CHECK(cond) report(static_cast<bool>(cond), #cond, __LINE__)
 
+template <typename F>
+bool rejects(F build) {
+  try {
+    build();
+  } catch (const std::invalid_argument&) {
+    return true;
+  }
+  return false;
+}
+
 void testGoldenVectors() {
   // PING id=1: FF FF 01 02 01, sum=0x04 -> CHK 0xFB.
   CHECK(sts::pingPacket(1) ==
@@ -30,6 +41,20 @@ void testGoldenVectors() {
   CHECK(sts::writePacket(1, sts::kRegGoalPosition, {le[0], le[1]}) ==
         (std::vector<uint8_t>{0xFF, 0xFF, 0x01, 0x05, 0x03, 0x2A, 0x00,
                               0x08, 0xC4}));
+}
+
+void testLengthLimit() {
+  // LEN = params + 2 is one byte, so 253 params is the maximum.
+  const std::vector<uint8_t> max_params(253, 0);
+  const auto packet = sts::buildPacket(1, sts::kInstWrite, max_params);
+  CHECK(packet.size() == 259 && packet[3] == 0xFF);
+  CHECK(rejects([] {
+    sts::buildPacket(1, sts::kInstWrite, std::vector<uint8_t>(254, 0));
+  }));
+  // WRITE spends one param byte on the address.
+  CHECK(sts::writePacket(1, 0, std::vector<uint8_t>(252, 0))[3] == 0xFF);
+  CHECK(rejects(
+      [] { sts::writePacket(1, 0, std::vector<uint8_t>(253, 0)); }));
 }
 
 void testParseStatus() {
@@ -110,6 +135,7 @@ void testStreamParser() {
 
 int main() {
   testGoldenVectors();
+  testLengthLimit();
   testParseStatus();
   testSignedMagnitude();
   testSyncPackets();
