@@ -24,6 +24,24 @@ The grader prints a Markdown table and an overall verdict. The exit code identif
 | 2 | Input error |
 | 3 | INCOMPLETE |
 
+## Export tuned HSV ranges
+
+Once the whole record grades overall `PASS` and `tuning_performed` is true,
+export `final_hsv_ranges` as the bare JSON object the app loads:
+
+```sh
+python3 tools/session_records/export_esp32cam_hsv_ranges.py \
+  path/to/record.json --output path/to/hsv_ranges.json
+```
+
+The tool re-runs the grader and refuses any other verdict, untuned records,
+and invalid or duplicate intervals. Output is deterministic (labels in
+red, green, blue, yellow order). Without `--output` it prints to stdout. With
+`--output` it writes atomically, refuses to replace an existing file unless
+`--force` is given, and leaves nothing behind on failure. Exit code is `0`
+on success and `2` on any refusal or input error, with no JSON written.
+Pass the file to `color_sort --hsv-ranges`.
+
 ## Conventions
 
 - `null` means not yet recorded. Notes are strings and start empty.

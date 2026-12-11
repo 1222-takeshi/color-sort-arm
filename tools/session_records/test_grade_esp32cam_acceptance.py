@@ -177,7 +177,7 @@ class Esp32CamAcceptanceGraderACTest(PassingACRecordTestCase):
                 target[field] = original
 
 
-class Esp32CamAcceptanceGraderTest(PassingACRecordTestCase):
+class FullPassingRecordTestCase(PassingACRecordTestCase):
     def setUp(self):
         super().setUp()
         self.stale = self.record["d_stale_frame"]
@@ -204,6 +204,8 @@ class Esp32CamAcceptanceGraderTest(PassingACRecordTestCase):
             point.update(measured_x_mm=0, measured_y_mm=0, reported_x_mm=3, reported_y_mm=4)
         self.points[0]["id"] = "point|one\n"
 
+
+class Esp32CamAcceptanceGraderTest(FullPassingRecordTestCase):
     def test_full_pass_and_safe_rows(self):
         rows, verdict = grader.grade(self.record)
         self.assertEqual(verdict, "PASS")
