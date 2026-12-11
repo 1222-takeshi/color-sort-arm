@@ -14,7 +14,7 @@ serial. Operation on real hardware is still unverified.
 | `proto/` | Dependency-free STS3215 packet encoding and status packet parsing. |
 | `vision/` | Shared detection types in `detection.h` and OpenCV-based HSV color detection in `color_detector.*`. |
 | `app/` | `arm_driver` defines the driver interface, stub, joint-ID map and angle/step conversions. `sts3215_driver` implements the bus driver, `serial_transport` provides POSIX serial I/O, and `driver_calibration` loads and applies arm calibration JSON. `sort_sequence` runs pick-and-place cycles, and `main.cpp` handles the CLI and image input. |
-| `tests/` | CTest suites for IK, planar calibration and aiming (`arm_tests`), packets (`proto_tests`), the driver over a fake transport (`driver_tests`), sorting (`sequence_tests`), arm calibration (`driver_calibration_tests`), CLI parsing (`cli_tests`), and color detection when OpenCV is available (`vision_tests`). |
+| `tests/` | CTest suites for IK, planar calibration and aiming (`arm_tests`), packets (`proto_tests`), the driver over a fake transport (`driver_tests`), sorting (`sequence_tests`), arm calibration (`driver_calibration_tests`), camera URL parsing (`camera_url_tests`), CLI parsing (`cli_tests`), and color detection when OpenCV is available (`vision_tests`). |
 
 ## Build
 
@@ -64,6 +64,11 @@ To sort from one frame fetched over HTTP (e.g. the ESP32-CAM's
 ```
 
 Use `http://host[:port]/path` (defaults to port 80 and path `/`).
+The host is a name or IPv4 address (letters, digits, `.`, `-`, `_`) and
+the port is 1-65535. A query may follow the path, and a `#fragment` is
+ignored. Whitespace, control characters and malformed `%` escapes in the
+path or query are rejected. An invalid URL exits with status 2 before any
+file, network or serial access.
 HTTPS, authentication, redirects, IPv6 literals and `Transfer-Encoding`
 (including chunked responses) are unsupported. The fetch requires a
 well-formed HTTP/1.0 or HTTP/1.1 status line with status 200, CRLF-delimited

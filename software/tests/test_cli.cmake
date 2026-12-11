@@ -50,6 +50,20 @@ expect(1 "--hsv-ranges.*Cannot open"
        --hsv-ranges /nonexistent/hsv.json --port /nonexistent/tty)
 file(REMOVE "${invalid_hsv}")
 
+# A bad camera URL is a usage error, reported before any file or serial
+# device is opened (none of these exist) and before any network access.
+foreach(url https://camera.invalid/capture camera.invalid/capture http://
+            http://user@camera.invalid/ http://[::1]/capture
+            http://camera.invalid:0/ http://camera.invalid:65536/
+            "http://camera.invalid/a b"
+            "http://camera.invalid/\r\nX-Injected:1"
+            http://camera.invalid/%zz)
+  expect(2 "^error: --camera-url: invalid camera URL"
+         --camera-url "${url}" --calibration /nonexistent/plane
+         --arm-calibration /nonexistent/arm.json
+         --hsv-ranges /nonexistent/hsv.json --port /nonexistent/tty)
+endforeach()
+
 if(WITH_OPENCV)
   set(image "${CMAKE_CURRENT_BINARY_DIR}/cli-hsv.ppm")
   set(plane "${CMAKE_CURRENT_BINARY_DIR}/cli-hsv-plane.txt")

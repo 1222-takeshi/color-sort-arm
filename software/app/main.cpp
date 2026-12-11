@@ -21,11 +21,13 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "app/arm_driver.h"
+#include "app/camera_url.h"
 #include "app/driver_calibration.h"
 #include "app/interrupt.h"
 #include "app/serial_transport.h"
@@ -43,10 +45,8 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-#include <algorithm>
 #include <cerrno>
 #include <chrono>
-#include <stdexcept>
 
 #include <opencv2/imgcodecs.hpp>
 
@@ -163,52 +163,25 @@ void connectTo(Socket& sock, const std::string& host, const std::string& port,
                            std::strerror(error));
 }
 
-// GET http://host[:port]/path and return the response body. When the
-// server sends a Content-Length, the body is complete once that many
-// bytes have arrived (the connection may stay open) and a shorter
-// body at EOF is an error; without one, the body runs to EOF. Throws
-// std::runtime_error on any failure.
-std::string httpGet(const std::string& url) {
-  const std::string scheme = "http://";
-  const bool has_blank = std::any_of(url.begin(), url.end(), [](char c) {
-    return static_cast<unsigned char>(c) <= ' ' || c == '\x7f';
-  });
-  if (url.compare(0, scheme.size(), scheme) != 0 || has_blank) {
-    throw std::runtime_error("invalid URL (need http://host[:port]/path): " +
-                             url);
-  }
-  const std::string rest =
-      url.substr(scheme.size(), url.find('#') - scheme.size());
-  const std::size_t slash = rest.find('/');
-  const std::string authority = rest.substr(0, slash);
-  const std::string path =
-      slash == std::string::npos ? "/" : rest.substr(slash);
-  const std::size_t colon = authority.find(':');
-  const std::string host = authority.substr(0, colon);
-  const std::string port =
-      colon == std::string::npos ? "80" : authority.substr(colon + 1);
-  const bool port_ok = !port.empty() && port.size() <= 5 &&
-                       port.find_first_not_of("0123456789") ==
-                           std::string::npos &&
-                       std::stoi(port) >= 1 && std::stoi(port) <= 65535;
-  if (host.empty() || host.find_first_of("@?[]") != std::string::npos ||
-      !port_ok) {
-    throw std::runtime_error("invalid URL (need http://host[:port]/path): " +
-                             url);
-  }
-
+// GET the parsed camera URL and return the response body; url is only
+// used in error messages. When the server sends a Content-Length, the
+// body is complete once that many bytes have arrived (the connection may
+// stay open) and a shorter body at EOF is an error; without one, the body
+// runs to EOF. Throws std::runtime_error on any failure.
+std::string httpGet(const std::string& url, const arm::CameraUrl& camera) {
   const Deadline deadline = std::chrono::steady_clock::now() +
                             std::chrono::milliseconds(kHttpTimeoutMs);
   Socket sock;
-  connectTo(sock, host, port, deadline);
+  connectTo(sock, camera.host, camera.port, deadline);
 
 #ifdef MSG_NOSIGNAL
   constexpr int kSendFlags = MSG_NOSIGNAL;  // no SIGPIPE if the peer left
 #else
   constexpr int kSendFlags = 0;
 #endif
-  const std::string request = "GET " + path + " HTTP/1.1\r\nHost: " +
-                              authority + "\r\nConnection: close\r\n\r\n";
+  const std::string request = "GET " + camera.target + " HTTP/1.1\r\nHost: " +
+                              camera.authority +
+                              "\r\nConnection: close\r\n\r\n";
   std::size_t sent = 0;
   while (sent < request.size()) {
     if (!waitFor(sock.fd, POLLOUT, deadline)) {
@@ -252,8 +225,8 @@ std::string httpGet(const std::string& url) {
 }
 
 // Fetch one JPEG from the camera and decode it to a BGR frame.
-cv::Mat fetchFrame(const std::string& url) {
-  const std::string body = httpGet(url);
+cv::Mat fetchFrame(const std::string& url, const arm::CameraUrl& camera) {
+  const std::string body = httpGet(url, camera);
   const std::vector<unsigned char> bytes(body.begin(), body.end());
   const cv::Mat frame = cv::imdecode(bytes, cv::IMREAD_COLOR);
   if (frame.empty()) {
@@ -357,6 +330,16 @@ int main(int argc, char** argv) {
     std::cerr << "--hsv-ranges requires --image or --camera-url\n";
     return 2;
   }
+  // Reject a bad URL before opening any file, socket or serial device.
+  std::optional<arm::CameraUrl> camera;
+  if (!camera_url.empty()) {
+    try {
+      camera = arm::parseCameraUrl(camera_url);
+    } catch (const std::invalid_argument& e) {
+      std::cerr << "error: --camera-url: " << e.what() << "\n";
+      return 2;
+    }
+  }
   std::optional<std::vector<arm::ColorRange>> hsv_ranges;
   if (hsv_ranges_path) {
     try {
@@ -418,7 +401,7 @@ int main(int argc, char** argv) {
   const arm::DetectionProvider provider = [&] {
 #ifdef COLOR_SORT_WITH_OPENCV
     if (!camera_url.empty())
-      return arm::detectColors(fetchFrame(camera_url), colors);
+      return arm::detectColors(fetchFrame(camera_url, *camera), colors);
 #endif
     return detections;
   };
