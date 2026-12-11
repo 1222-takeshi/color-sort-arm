@@ -80,6 +80,13 @@ target_link_libraries(driver_calibration_tests PRIVATE arm_app)
 target_compile_options(driver_calibration_tests PRIVATE -Wall -Wextra)
 add_test(NAME driver_calibration_tests COMMAND driver_calibration_tests)
 
+if(UNIX)
+  add_executable(serial_transport_tests tests/test_serial_transport.cpp)
+  target_link_libraries(serial_transport_tests PRIVATE arm_app)
+  target_compile_options(serial_transport_tests PRIVATE -Wall -Wextra)
+  add_test(NAME serial_transport_tests COMMAND serial_transport_tests)
+endif()
+
 add_test(NAME cli_tests
          COMMAND ${CMAKE_COMMAND} -DCOLOR_SORT=$<TARGET_FILE:color_sort>
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.cmake)
