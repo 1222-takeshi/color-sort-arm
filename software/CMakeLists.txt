@@ -91,6 +91,15 @@ add_test(NAME cli_tests
          COMMAND ${CMAKE_COMMAND} -DCOLOR_SORT=$<TARGET_FILE:color_sort>
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.cmake)
 
+find_package(Python3 QUIET COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME session_record_tests
+           COMMAND Python3::Interpreter -m unittest discover -s tools/session_records
+           WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/..")
+  set_tests_properties(session_record_tests PROPERTIES
+                       ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
+endif()
+
 if(OpenCV_FOUND)
   add_executable(vision_tests tests/test_color_detector.cpp)
   target_link_libraries(vision_tests PRIVATE arm_vision)
