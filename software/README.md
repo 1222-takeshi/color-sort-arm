@@ -50,6 +50,9 @@ With Python 3, `aim_harness_tests` also runs the
 (cd build && ctest -V -R '^aim_harness_tests$')
 ```
 
+The opt-in `vision_harness` test (`-DENABLE_VISION_HARNESS=ON`, needs OpenCV,
+NumPy and Pillow) runs the [vision-to-pick harness](../tools/vision_harness/README.md#run-through-ctest-opt-in).
+
 For real images (OpenCV build only):
 
 ```sh

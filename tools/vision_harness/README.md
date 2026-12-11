@@ -42,3 +42,25 @@ Each scene directory contains `scene.png`, `calibration.txt`, and
 `ground_truth.json`. The runner prints a summary and writes `report.json` and
 `summary.txt` into the scenes directory. Exit status is 0 for a clean pass, 1
 for a clean fail, or 2 for a run error.
+
+## Run through CTest (opt-in)
+
+`ENABLE_VISION_HARNESS` defaults to `OFF`. When `ON`, CMake registers
+`vision_harness`, which generates scenes in `vision_harness_scenes/` inside
+the build directory (recreated on every run, nothing is written to the
+repository), then runs the unchanged generator and runner against the built
+`color_sort`. The test fails unless the clean criteria pass.
+
+Configuration fails with a clear error if OpenCV development libraries,
+Python 3.8+, or the Python modules NumPy and Pillow are missing. Nothing is
+installed or downloaded. To use a virtual environment, pass its interpreter
+with `-DPython3_EXECUTABLE=...`.
+
+```sh
+cmake -S software -B /tmp/color-sort-vision-build -DENABLE_VISION_HARNESS=ON
+cmake --build /tmp/color-sort-vision-build
+(cd /tmp/color-sort-vision-build && ctest -L '^vision_harness$' --output-on-failure)
+```
+
+The test has the `vision_harness` label, a 900 second timeout, and a resource
+lock so it never runs in parallel with itself.

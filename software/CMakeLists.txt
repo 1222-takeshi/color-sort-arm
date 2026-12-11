@@ -112,10 +112,20 @@ add_test(NAME cli_tests
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.cmake)
 
 option(ENABLE_BUS_HARNESSES "Register host-only STS3215 bus harnesses with CTest" OFF)
+option(ENABLE_VISION_HARNESS
+       "Register the synthetic vision-to-pick harness with CTest (needs OpenCV, NumPy, Pillow)" OFF)
+if(ENABLE_VISION_HARNESS)
+  if(NOT OpenCV_FOUND)
+    message(FATAL_ERROR "ENABLE_VISION_HARNESS requires OpenCV development libraries "
+                        "(color_sort must be built with --image support)")
+  endif()
+endif()
 if(ENABLE_BUS_HARNESSES)
   if(NOT UNIX OR CMAKE_CROSSCOMPILING)
     message(FATAL_ERROR "ENABLE_BUS_HARNESSES requires a native Unix build with PTYs")
   endif()
+  find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+elseif(ENABLE_VISION_HARNESS)
   find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
 else()
   find_package(Python3 QUIET COMPONENTS Interpreter)
@@ -130,6 +140,26 @@ if(Python3_Interpreter_FOUND)
            COMMAND Python3::Interpreter
                    "${CMAKE_CURRENT_SOURCE_DIR}/../tools/aim_harness/grade.py"
                    $<TARGET_FILE:aim_demo>)
+endif()
+
+if(ENABLE_VISION_HARNESS)
+  foreach(module numpy PIL)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import ${module}"
+                    RESULT_VARIABLE module_status OUTPUT_QUIET ERROR_QUIET)
+    if(NOT module_status EQUAL 0)
+      message(FATAL_ERROR "ENABLE_VISION_HARNESS requires Python module '${module}' "
+                          "for ${Python3_EXECUTABLE} (NumPy and Pillow; not installed automatically)")
+    endif()
+  endforeach()
+  add_test(NAME vision_harness
+           COMMAND ${CMAKE_COMMAND}
+                   -DPYTHON=${Python3_EXECUTABLE}
+                   -DCOLOR_SORT=$<TARGET_FILE:color_sort>
+                   -DTOOLS_DIR=${CMAKE_CURRENT_SOURCE_DIR}/../tools/vision_harness
+                   -DSCENES_DIR=${CMAKE_CURRENT_BINARY_DIR}/vision_harness_scenes
+                   -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_vision_harness.cmake)
+  set_tests_properties(vision_harness PROPERTIES
+                       LABELS vision_harness RESOURCE_LOCK vision_harness TIMEOUT 900)
 endif()
 
 if(ENABLE_BUS_HARNESSES)
