@@ -33,6 +33,7 @@
 #include "app/sts3215_driver.h"
 #include "core/calibration.h"
 #include "vision/detection.h"
+#include "vision/hsv_ranges.h"
 
 #ifdef COLOR_SORT_WITH_OPENCV
 #include <fcntl.h>
@@ -283,6 +284,7 @@ void printUsage(const char* argv0) {
             << "  it cannot be combined with --image.\n"
             << "  --cycles <n> captures and sorts n times (positive integer,\n"
             << "  default 1); values above 1 require --camera-url.\n"
+            << "  --hsv-ranges <file> loads measured HSV JSON for image or camera.\n"
             << "  --arm-calibration <file> loads arm geometry and servo JSON.\n"
             << "  In stub mode it affects IK and validates servo settings,\n"
             << "  which only apply with --port.\n"
@@ -299,6 +301,7 @@ int main(int argc, char** argv) {
   std::string camera_url;
   std::string calibration_path;
   const char* arm_calibration_path = nullptr;
+  const char* hsv_ranges_path = nullptr;
   std::string port;
   int cycles = 1;
   std::set<std::string> seen;  // each option is allowed once
@@ -320,6 +323,8 @@ int main(int argc, char** argv) {
     } else if (std::strcmp(argv[i], "--arm-calibration") == 0 &&
                i + 1 < argc) {
       arm_calibration_path = argv[++i];
+    } else if (std::strcmp(argv[i], "--hsv-ranges") == 0 && i + 1 < argc) {
+      hsv_ranges_path = argv[++i];
     } else if (std::strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
       port = argv[++i];
     } else if (std::strcmp(argv[i], "--cycles") == 0 && i + 1 < argc) {
@@ -348,6 +353,24 @@ int main(int argc, char** argv) {
     return 2;
   }
 
+  if (synthetic && hsv_ranges_path) {
+    std::cerr << "--hsv-ranges requires --image or --camera-url\n";
+    return 2;
+  }
+  std::optional<std::vector<arm::ColorRange>> hsv_ranges;
+  if (hsv_ranges_path) {
+    try {
+      hsv_ranges = arm::loadHsvRanges(hsv_ranges_path);
+    } catch (const std::exception& e) {
+      std::cerr << "error: --hsv-ranges " << hsv_ranges_path << ": "
+                << e.what() << "\n";
+      return 1;
+    }
+  }
+#ifdef COLOR_SORT_WITH_OPENCV
+  const auto& colors = hsv_ranges ? *hsv_ranges : arm::defaultColors();
+#endif
+
   std::optional<arm::DriverCalibration> arm_calibration;
   if (arm_calibration_path) {
     try {
@@ -375,7 +398,7 @@ int main(int argc, char** argv) {
 #ifdef COLOR_SORT_WITH_OPENCV
       // Camera frames are captured per cycle, once the driver is up.
       if (camera_url.empty()) {
-        detections = arm::detectColors(arm::loadImage(image_path));
+        detections = arm::detectColors(arm::loadImage(image_path), colors);
       }
       calib = arm::PlaneCalibration::load(calibration_path);
 #else
@@ -394,7 +417,8 @@ int main(int argc, char** argv) {
   // the other inputs have one fixed set and are limited to one cycle.
   const arm::DetectionProvider provider = [&] {
 #ifdef COLOR_SORT_WITH_OPENCV
-    if (!camera_url.empty()) return arm::detectColors(fetchFrame(camera_url));
+    if (!camera_url.empty())
+      return arm::detectColors(fetchFrame(camera_url), colors);
 #endif
     return detections;
   };

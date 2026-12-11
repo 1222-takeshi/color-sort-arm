@@ -13,7 +13,7 @@ endfunction()
 
 expect(2 "duplicate option: --synthetic" --synthetic --synthetic)
 foreach(option --image --camera-url --calibration --arm-calibration --port
-               --cycles)
+               --cycles --hsv-ranges)
   set(value /nonexistent/input)
   if(option STREQUAL "--camera-url")
     set(value http://camera.invalid/capture)
@@ -36,3 +36,42 @@ expect(2 "usage:" --unknown)
 expect(2 "usage:" --synthetic --unknown)
 expect(0 "sorting complete: 4 object" --synthetic)
 expect(0 "sorting complete: 4 object" --synthetic --cycles 1)
+
+expect(2 "--hsv-ranges requires --image or --camera-url"
+       --synthetic --hsv-ranges /nonexistent/hsv.json --port /nonexistent/tty)
+
+set(invalid_hsv "${CMAKE_CURRENT_BINARY_DIR}/cli-invalid-hsv.json")
+file(WRITE "${invalid_hsv}" "{}")
+expect(1 "--hsv-ranges.*missing key"
+       --camera-url http://camera.invalid/capture --calibration /nonexistent/plane
+       --hsv-ranges "${invalid_hsv}" --port /nonexistent/tty)
+expect(1 "--hsv-ranges.*Cannot open"
+       --image /nonexistent/image --calibration /nonexistent/plane
+       --hsv-ranges /nonexistent/hsv.json --port /nonexistent/tty)
+file(REMOVE "${invalid_hsv}")
+
+if(WITH_OPENCV)
+  set(image "${CMAKE_CURRENT_BINARY_DIR}/cli-hsv.ppm")
+  set(plane "${CMAKE_CURRENT_BINARY_DIR}/cli-hsv-plane.txt")
+  set(ranges "${CMAKE_CURRENT_BINARY_DIR}/cli-hsv-ranges.json")
+  string(REPEAT "255 0 0 " 24 pixels)
+  string(REPEAT "${pixels}\n" 24 rows)
+  file(WRITE "${image}" "P3\n24 24\n255\n${rows}")
+  file(WRITE "${plane}" [=[
+homography 1 0 140 0 1 -12 0 0 1
+pixel_points 4 0 0 23 0 23 23 0 23
+world_points 4 140 -12 163 -12 163 11 140 11
+]=])
+  file(WRITE "${ranges}" [=[
+{
+  "red": [{"lower":[40,70,60],"upper":[85,255,255]}],
+  "green": [{"lower":[0,255,255],"upper":[0,255,255]}],
+  "blue": [{"lower":[95,90,60],"upper":[130,255,255]}],
+  "yellow": [{"lower":[20,90,80],"upper":[35,255,255]}]
+}
+]=])
+  expect(0 "detected: red" --image "${image}" --calibration "${plane}")
+  expect(0 "detected: green" --image "${image}" --calibration "${plane}"
+         --hsv-ranges "${ranges}")
+  file(REMOVE "${image}" "${plane}" "${ranges}")
+endif()
