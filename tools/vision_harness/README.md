@@ -63,5 +63,4 @@ cmake --build /tmp/color-sort-vision-build
 ```
 
 The test has the `vision_harness` label, a 900 second timeout, and a resource
-lock so it never runs in parallel with itself. macOS verification is still
-needed.
+lock so it never runs in parallel with itself.
