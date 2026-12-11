@@ -55,6 +55,9 @@ target_compile_options(aim_demo PRIVATE -Wall -Wextra)
 
 # Unit tests (no external dependencies).
 enable_testing()
+add_subdirectory(../firmware/bridge firmware/bridge)
+add_subdirectory(../firmware/pan_tilt firmware/pan_tilt)
+
 add_executable(arm_tests tests/test_core.cpp)
 target_link_libraries(arm_tests PRIVATE arm_core)
 target_compile_options(arm_tests PRIVATE -Wall -Wextra)
