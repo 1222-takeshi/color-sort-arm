@@ -38,6 +38,7 @@ inline constexpr uint8_t kRegMoving = 66;
 inline constexpr int kTicksPerRev = 4096;
 
 // Checksum over ID, LEN, INST/ERR and PARAM bytes.
+// Throws std::invalid_argument if data is null and len is nonzero.
 uint8_t checksum(const uint8_t* data, size_t len);
 
 // Build an instruction packet: FF FF ID LEN INST PARAM... CHK.
@@ -75,7 +76,9 @@ std::vector<uint8_t> syncReadPacket(uint8_t start_address, uint8_t data_len,
 // a length mismatch, or a checksum error.
 std::optional<StatusPacket> parseStatus(const std::vector<uint8_t>& packet);
 
-uint16_t decodeU16(const uint8_t* le);  // little-endian
+// Read or write two little-endian bytes. Throws std::invalid_argument
+// for a null pointer.
+uint16_t decodeU16(const uint8_t* le);
 void encodeU16(uint16_t value, uint8_t* le_out);
 
 // Bit `sign_bit` is the sign. Lower bits form the magnitude, and higher
@@ -91,6 +94,8 @@ int decodeSignedMagnitude(uint16_t value, int sign_bit = 15);
 // blocks the packets behind it.
 class StreamParser {
  public:
+  // Throws std::invalid_argument if data is null and len is nonzero,
+  // leaving buffered bytes intact.
   std::vector<StatusPacket> feed(const uint8_t* data, size_t len);
   std::vector<StatusPacket> feed(const std::vector<uint8_t>& chunk) {
     return feed(chunk.data(), chunk.size());
