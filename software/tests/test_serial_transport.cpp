@@ -91,6 +91,8 @@ int main() {
                                          "invalid baud must be rejected before open");
     }
     checkSetupFailure();
+    // Forcing open() to return FD_SETSIZE requires occupying every lower slot
+    // and depends on the host's descriptor limit, so CTest omits that case.
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

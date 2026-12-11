@@ -33,6 +33,9 @@ SerialTransport::SerialTransport(const std::string& device, int baud) {
   fd_ = ::open(device.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
   if (fd_ < 0) throw std::runtime_error(sysError("open ", device));
   try {
+    if (fd_ >= FD_SETSIZE)
+      throw std::runtime_error("serial descriptor for " + device +
+                               " is outside the select FD_SETSIZE limit");
     termios tio{};
     if (tcgetattr(fd_, &tio) != 0)
       throw std::runtime_error(sysError("tcgetattr ", device));
