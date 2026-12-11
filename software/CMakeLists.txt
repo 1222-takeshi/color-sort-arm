@@ -111,7 +111,15 @@ add_test(NAME cli_tests
                  -DWITH_OPENCV=${OpenCV_FOUND}
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.cmake)
 
-find_package(Python3 QUIET COMPONENTS Interpreter)
+option(ENABLE_BUS_HARNESSES "Register host-only STS3215 bus harnesses with CTest" OFF)
+if(ENABLE_BUS_HARNESSES)
+  if(NOT UNIX OR CMAKE_CROSSCOMPILING)
+    message(FATAL_ERROR "ENABLE_BUS_HARNESSES requires a native Unix build with PTYs")
+  endif()
+  find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+else()
+  find_package(Python3 QUIET COMPONENTS Interpreter)
+endif()
 if(Python3_Interpreter_FOUND)
   add_test(NAME session_record_tests
            COMMAND Python3::Interpreter -m unittest discover -s tools/session_records
@@ -122,6 +130,26 @@ if(Python3_Interpreter_FOUND)
            COMMAND Python3::Interpreter
                    "${CMAKE_CURRENT_SOURCE_DIR}/../tools/aim_harness/grade.py"
                    $<TARGET_FILE:aim_demo>)
+endif()
+
+if(ENABLE_BUS_HARNESSES)
+  set(bus_harness_dir "${CMAKE_CURRENT_SOURCE_DIR}/../tools/bus_emulator")
+  add_test(NAME bus_pty_check
+           COMMAND Python3::Interpreter "${bus_harness_dir}/pty_check.py"
+                   --bin $<TARGET_FILE:color_sort>)
+  add_test(NAME bus_interrupt_check
+           COMMAND Python3::Interpreter "${bus_harness_dir}/interrupt_check.py"
+                   --bin $<TARGET_FILE:color_sort>)
+  add_test(NAME bus_synthetic_rehearsal
+           COMMAND Python3::Interpreter "${bus_harness_dir}/rehearsal.py"
+                   --bin $<TARGET_FILE:color_sort> --synthetic)
+  set_tests_properties(bus_pty_check bus_interrupt_check bus_synthetic_rehearsal
+                       PROPERTIES LABELS bus_harness RESOURCE_LOCK bus_harness
+                                  ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
+  # The outer limits leave room for startup and cleanup after the relay limit.
+  set_tests_properties(bus_pty_check bus_interrupt_check PROPERTIES TIMEOUT 75)
+  # Rehearsal can spend another 60 seconds waiting for emulator shutdown.
+  set_tests_properties(bus_synthetic_rehearsal PROPERTIES TIMEOUT 135)
 endif()
 
 if(OpenCV_FOUND)
