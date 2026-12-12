@@ -84,6 +84,7 @@ void Sts3215ArmDriver::setGripperEndpoints(int closed_steps, int open_steps) {
 std::vector<sts::StatusPacket> Sts3215ArmDriver::transact(
     const std::vector<uint8_t>& request, size_t expect, size_t param_len,
     int timeout_ms, int reply_idle_ms) {
+  transport_.flushInput();
   transport_.write(request);
   sts::StreamParser parser;
   std::vector<sts::StatusPacket> out;
@@ -107,7 +108,6 @@ std::vector<sts::StatusPacket> Sts3215ArmDriver::transact(
 }
 
 void Sts3215ArmDriver::connect() {
-  transport_.flushInput();
   std::vector<int> missing;
   for (const auto& entry : jointIds()) {
     const int id = entry.second;

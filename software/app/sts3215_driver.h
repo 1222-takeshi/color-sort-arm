@@ -41,6 +41,7 @@ class ByteTransport {
   virtual ~ByteTransport() = default;
   virtual void write(const std::vector<uint8_t>& bytes) = 0;
   virtual std::vector<uint8_t> readSome(int timeout_ms) = 0;
+  // Discard unread bytes already queued on the receive side.
   virtual void flushInput() = 0;
 };
 

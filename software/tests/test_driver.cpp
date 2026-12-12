@@ -82,11 +82,13 @@ class FakeTransport : public arm::ByteTransport {
   }
   void flushInput() override { pending_.clear(); }
 
- private:
-  std::vector<uint8_t> pending_;
+  // Enqueue bytes as soon as they arrive, independently of request writes.
   void reply(const std::vector<uint8_t>& pkt) {
     pending_.insert(pending_.end(), pkt.begin(), pkt.end());
   }
+
+ private:
+  std::vector<uint8_t> pending_;
   void handle(const std::vector<uint8_t>& pkt) {
     if (pkt.size() < 5) return;
     const uint8_t id = pkt[2];
@@ -324,6 +326,24 @@ void testInvalidPositionRepliesPreventStartupMotion() {
   check({1, 2, 3, 4, 5}, "missing reply from servo id 6", 72);
   check({1, 2, 3, 4, 5, 7}, "unexpected reply from servo id 7", 72);
   check({1, 2, 3, 4, 5, 6}, "error status from servo id 6", 72, 1);
+}
+
+void testDelayedPositionReplyCannotFillMissingServo() {
+  FakeTransport bus = makeBus();
+  arm::Sts3215ArmDriver driver(bus);
+  driver.connect();
+  CHECK_NEAR(driver.readState().joints.at("gripper"), 0.0);
+
+  // The duplicate arrives after the previous read's idle window, while
+  // the bus is between requests. It remains queued until read or flushed.
+  bus.reply(statusPacket(6, {0, 8, 0, 0, 0, 0}));  // 2048 steps
+  bus.silent.insert(6);
+  CHECK(contains(errorOf([&] { driver.readState(); }),
+                 "missing reply from servo id 6"));
+
+  bus.silent.erase(6);
+  bus.positions[6] = 2560;
+  CHECK_NEAR(driver.readState().joints.at("gripper"), 45.0);
 }
 
 // True if every packet after the last SYNC_WRITE is a SYNC_READ.
@@ -774,6 +794,7 @@ int main() {
   testMoveJointsAndTorque();
   testConnectFailure();
   testInvalidPositionRepliesPreventStartupMotion();
+  testDelayedPositionReplyCannotFillMissingServo();
   testMoveWaitsForArrival();
   testMoveTimeout();
   testGripperAndWristRollWait();
