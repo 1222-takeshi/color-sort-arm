@@ -1,5 +1,7 @@
 # color-sort-arm
 
+Japanese: [docs/README.ja.md](docs/README.ja.md)
+
 A 6-axis robotic arm that sorts small objects by color: an ESP32-CAM on an
 independent pan-tilt mount watches the workspace, detects objects by color,
 and the arm picks each one up and places it into the bin for its color.
@@ -8,8 +10,6 @@ The arm is built with Feetech STS3215 serial bus servos (7.4 V, C001) and
 follows the SO-101 follower configuration, so LeRobot calibration and
 teleoperation tooling applies. The frame uses the official SO-101 print data
 (printed on a FLASHFORGE Adventurer 3, 150 x 150 x 150 mm).
-
-Japanese README: [README.ja.md](README.ja.md)
 
 ## Hardware
 
