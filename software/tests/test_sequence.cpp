@@ -235,16 +235,14 @@ void testProviderErrorPropagates() {
   CHECK(d.calls.size() == 9);
 }
 
-void testInterruptBetweenCycles() {
-  // The first capture requests an interrupt and sees nothing, so only the
-  // check before the second cycle can stop the loop.
+void testInterruptDuringEmptyFinalCapture() {
   int fetched = 0;
   RecordingDriver d;
   bool thrown = false;
   arm::clearInterrupt();
   try {
     arm::runSortingCycles(
-        3,
+        1,
         [&] {
           ++fetched;
           arm::requestInterrupt();
@@ -254,11 +252,17 @@ void testInterruptBetweenCycles() {
   } catch (const arm::InterruptedError&) {
     thrown = true;
   }
+  arm::clearInterrupt();
   CHECK(thrown);
   CHECK(fetched == 1);
+  CHECK(d.calls.empty());
+}
 
-  // Already interrupted: nothing is captured at all.
-  thrown = false;
+void testInterruptBeforeCapture() {
+  int fetched = 0;
+  RecordingDriver d;
+  bool thrown = false;
+  arm::requestInterrupt();
   try {
     arm::runSortingCycles(
         1,
@@ -272,7 +276,7 @@ void testInterruptBetweenCycles() {
   }
   arm::clearInterrupt();
   CHECK(thrown);
-  CHECK(fetched == 1);
+  CHECK(fetched == 0);
   CHECK(d.calls.empty());
 }
 }  // namespace
@@ -288,7 +292,8 @@ int main() {
   testCyclesUseFreshDetections();
   testInvalidCycleCount();
   testProviderErrorPropagates();
-  testInterruptBetweenCycles();
+  testInterruptDuringEmptyFinalCapture();
+  testInterruptBeforeCapture();
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   if (g_failures == 0) std::printf("ALL TESTS PASSED\n");
   return g_failures == 0 ? 0 : 1;
