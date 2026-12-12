@@ -62,3 +62,27 @@ error (no JSON on stdout).
 > steps), non-integer `wrist_roll` shifts round half away from zero to match
 > the driver, and out-of-range steps (`0..4095`) or equal gripper endpoints
 > error instead of clamping.
+
+## Export the camera plane calibration
+
+Run from the repository root with a calibration/first-motion record that
+grades overall `PASS` and contains exactly four complete camera markers.
+
+```sh
+python3 tools/session_records/export_plane_calibration.py path/to/record.json \
+  --output path/to/plane.txt
+```
+
+The exporter recomputes the pixel-to-world homography from the four measured
+correspondences in record order and writes the text format accepted by
+`color_sort --calibration path/to/plane.txt`. The recorded calibration file
+path serves as session metadata. Completely blank marker rows are allowed.
+More than four complete markers makes the original fit ambiguous, so keep and
+use the calibration file saved during that session. The grader still requires
+at least four complete markers and applies the existing residual criteria.
+
+Omit `--output` to write to stdout. Use `--force` with `--output` to replace
+an existing output file. The tool exits with `2` for invalid input, a
+non-PASS record, an ambiguous or unusable fit, or an output error.
+Input and fit errors produce no calibration on stdout and leave the output
+file untouched.

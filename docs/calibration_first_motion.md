@@ -125,6 +125,10 @@ Calibrates the pixel -> work-plane mapping of `PlaneCalibration` in software/cor
    Acceptance: reprojection error <= 2 mm at every marker. If one marker
    is far off, re-check its recorded coordinates before adding markers.
 
+For an overall-PASS session record with exactly four complete markers, the
+[plane calibration exporter](../tools/session_records/calibration_first_motion.md#export-the-camera-plane-calibration)
+can recompute the app's calibration file directly from the recorded pairs.
+
 | Marker | World x [mm] | World y [mm] | Pixel u | Pixel v | Residual [mm] |
 |---|---|---|---|---|---|
 | 1 | | | | | |
