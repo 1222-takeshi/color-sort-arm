@@ -2,7 +2,7 @@
 
 These steps need the physical parts and are done by the owner. Everything
 else (CAD, firmware, tests) is prepared in this repository. Do the steps
-in order; steps 1-2 unblock the final CAD revision.
+in order; steps 1–2 record the measurements and stock for the final CAD revision.
 
 ## 1. Measure the ESP32-CAM board (about 10 min) - DONE 2026-11-28
 
@@ -19,13 +19,14 @@ measurement is needed here; the design goes to the owner for
 confirmation first, and printing (step 3) covers the case parts as
 well as the mount parts.
 
-## 2. Confirm the in-stock parts (about 10 min)
+## 2. Pan-tilt stock confirmed (2026-12-12)
 
-- 2x 9 g servos with horns and horn screws, 1x PCA9685 board,
-  1x Raspberry Pi Pico, jumper wires, and a 5-6 V supply for the servos
-  (a USB power bank or a 5 V adapter is fine for the bench check).
-- Check each servo horn fits its output shaft; set both servos aside for
-  this project.
+The owner confirmed that both 9 g servos, the PCA9685, the Raspberry Pi
+Pico, and the 5–6 V servo supply are on hand.
+
+- Before assembly, check that jumper wires, servo horns and horn screws
+  are ready and that each horn fits its output shaft. Set both servos
+  aside for this project.
 
 ## 3. Print the parts (after the CAD revision is merged)
 
