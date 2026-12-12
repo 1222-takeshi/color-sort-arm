@@ -82,10 +82,12 @@ class Sts3215ArmDriver : public ArmDriver {
  private:
   // Send the request, then collect status packets carrying `param_len`
   // bytes until `expect` arrive or the deadline passes. Other packets
-  // (such as WRITE acknowledgements) are dropped.
+  // (such as WRITE acknowledgements) are dropped. A positive
+  // `reply_idle_ms` keeps reading after `expect` to catch trailing replies
+  // split across transport reads, within the original deadline.
   std::vector<sts::StatusPacket> transact(
       const std::vector<uint8_t>& request, size_t expect, size_t param_len,
-      int timeout_ms);
+      int timeout_ms, int reply_idle_ms = 0);
   // Writes all goals (enabling torque on the first call), then waits
   // for the `commanded` servo IDs to arrive. `stall_from_deg` is for a
   // closing gripper alone: its position at the start of the call. If

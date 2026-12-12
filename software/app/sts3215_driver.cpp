@@ -13,6 +13,8 @@ namespace arm {
 namespace {
 
 constexpr int kTimeoutMs = 100;
+constexpr int kPositionReplyIdleMs = 5;
+constexpr uint8_t kPositionReplyBytes = 6;
 constexpr uint8_t kGoalAcc = 20;  // provisional acceleration (register units)
 // Gripper stall: this many consecutive polls, spanning at least this
 // long, with the position staying within this range.
@@ -81,20 +83,22 @@ void Sts3215ArmDriver::setGripperEndpoints(int closed_steps, int open_steps) {
 
 std::vector<sts::StatusPacket> Sts3215ArmDriver::transact(
     const std::vector<uint8_t>& request, size_t expect, size_t param_len,
-    int timeout_ms) {
+    int timeout_ms, int reply_idle_ms) {
   transport_.write(request);
   sts::StreamParser parser;
   std::vector<sts::StatusPacket> out;
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
-  while (out.size() < expect) {
+  while (out.size() < expect || (out.size() == expect && reply_idle_ms > 0)) {
     const auto now = std::chrono::steady_clock::now();
     if (now >= deadline) break;
     const int remain = static_cast<int>(
         std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now)
             .count());
-    const auto chunk = transport_.readSome(std::max(1, remain));
-    if (chunk.empty()) continue;
+    const bool complete = out.size() == expect;
+    const int wait_ms = complete ? std::min(remain, reply_idle_ms) : remain;
+    const auto chunk = transport_.readSome(std::max(1, wait_ms));
+    if (chunk.empty() && complete) break;
     for (auto& packet : parser.feed(chunk)) {
       if (packet.params.size() == param_len) out.push_back(std::move(packet));
     }
@@ -251,30 +255,42 @@ void Sts3215ArmDriver::setGripper(double open_fraction) {
 }
 
 ArmState Sts3215ArmDriver::readState() {
+  const auto ids = idList();
   const auto replies = transact(
-      sts::syncReadPacket(sts::kRegPresentPosition, 6, idList()), 6, 6,
-      kTimeoutMs * 2);
-  if (replies.size() < 6) {
-    throw std::runtime_error("STS3215 readState: expected 6 replies, got " +
-                             std::to_string(replies.size()));
-  }
-  std::array<int, 6> steps{};
+      sts::syncReadPacket(sts::kRegPresentPosition, kPositionReplyBytes, ids),
+      ids.size(), kPositionReplyBytes, kTimeoutMs * 2, kPositionReplyIdleMs);
+  std::array<std::optional<int>, 6> positions;
   for (const auto& st : replies) {
-    if (st.id < 1 || st.id > 6) continue;
-    steps[st.id - 1] =
+    const auto servo = " from servo id " + std::to_string(st.id);
+    if (std::find(ids.begin(), ids.end(), st.id) == ids.end()) {
+      throw std::runtime_error("STS3215 readState: unexpected reply" + servo);
+    }
+    auto& position = positions[st.id - 1];
+    if (position.has_value()) {
+      throw std::runtime_error("STS3215 readState: duplicate reply" + servo);
+    }
+    if (st.error != 0) {
+      throw std::runtime_error("STS3215 readState: error status" + servo);
+    }
+    position =
         sts::decodeSignedMagnitude(sts::decodeU16(st.params.data()), 15);
   }
   ArmState state;
   for (const auto& entry : jointIds()) {
     const int id = entry.second;
+    const auto& position = positions[id - 1];
+    if (!position.has_value()) {
+      throw std::runtime_error("STS3215 readState: missing reply from servo id " +
+                               std::to_string(id));
+    }
     state.joints[entry.first] =
-        stepsToAngle(steps[id - 1], calibration_[id - 1]);
+        stepsToAngle(*position, calibration_[id - 1]);
   }
   double raw_open = state.joints["gripper"] / 90.0;
   if (gripper_endpoints_) {
     const double closed = gripper_endpoints_->closed_steps;
     const double open = gripper_endpoints_->open_steps;
-    raw_open = (steps[5] - closed) / (open - closed);
+    raw_open = (*positions[5] - closed) / (open - closed);
   }
   state.gripper_open = std::max(0.0, std::min(1.0, raw_open));
   return state;

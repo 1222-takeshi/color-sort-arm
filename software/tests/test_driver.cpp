@@ -1,5 +1,6 @@
 // Tests for Sts3215ArmDriver over a fake transport that answers
 // PING and SYNC_READ like a real bus. Assert-style, no dependencies.
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -29,9 +30,10 @@ void report(bool ok, const char* expr, int line) {
   report(std::fabs((a) - (b)) < 0.01, #a " ~= " #b, __LINE__)
 
 std::vector<uint8_t> statusPacket(uint8_t id,
-                                  const std::vector<uint8_t>& params) {
+                                  const std::vector<uint8_t>& params,
+                                  uint8_t error = 0) {
   std::vector<uint8_t> p = {0xFF, 0xFF, id,
-                            static_cast<uint8_t>(params.size() + 2), 0};
+                            static_cast<uint8_t>(params.size() + 2), error};
   p.insert(p.end(), params.begin(), params.end());
   p.push_back(sts::checksum(p.data() + 2, p.size() - 2));
   return p;
@@ -56,6 +58,9 @@ class FakeTransport : public arm::ByteTransport {
   std::vector<uint8_t> written;
   std::map<int, int> positions;  // id -> present position steps
   std::set<int> silent;
+  std::vector<uint8_t> feedback_ids;
+  std::map<int, uint8_t> feedback_errors;
+  size_t read_chunk_size = std::numeric_limits<size_t>::max();
   std::vector<std::pair<int, int>> torque_writes;  // (id, value)
   // Lagging-feedback mode: a scripted id reports the next entry on each
   // SYNC_READ and then holds the last one. Unscripted ids reach their
@@ -70,8 +75,9 @@ class FakeTransport : public arm::ByteTransport {
     for (const auto& pkt : splitPackets(bytes)) handle(pkt);
   }
   std::vector<uint8_t> readSome(int) override {
-    auto out = pending_;
-    pending_.clear();
+    const auto end = pending_.begin() + std::min(read_chunk_size, pending_.size());
+    std::vector<uint8_t> out(pending_.begin(), end);
+    pending_.erase(pending_.begin(), end);
     return out;
   }
   void flushInput() override { pending_.clear(); }
@@ -99,8 +105,10 @@ class FakeTransport : public arm::ByteTransport {
     } else if (inst == sts::kInstSyncRead) {
       ++sync_reads;
       const uint8_t len = pkt[6];
-      for (size_t i = 7; i < pkt.size() - 1; ++i) {
-        const uint8_t sid = pkt[i];
+      const auto ids = feedback_ids.empty()
+                           ? std::vector<uint8_t>(pkt.begin() + 7, pkt.end() - 1)
+                           : feedback_ids;
+      for (const uint8_t sid : ids) {
         if (silent.count(sid)) continue;
         std::vector<uint8_t> params(len, 0);
         auto& next = script[sid];
@@ -112,7 +120,7 @@ class FakeTransport : public arm::ByteTransport {
         sts::encodeU16(static_cast<uint16_t>(positions[sid]), le);
         params[0] = le[0];
         params[1] = le[1];
-        reply(statusPacket(sid, params));
+        reply(statusPacket(sid, params, feedback_errors[sid]));
       }
     }
   }
@@ -286,6 +294,36 @@ std::string errorOf(F move) {
 
 bool contains(const std::string& text, const char* part) {
   return text.find(part) != std::string::npos;
+}
+
+void testInvalidPositionRepliesPreventStartupMotion() {
+  const auto check = [](std::vector<uint8_t> ids, const char* diagnostic,
+                        size_t chunk_size, uint8_t status_error = 0) {
+    FakeTransport bus = makeBus();
+    bus.positions[6] = 2560;
+    bus.feedback_ids = std::move(ids);
+    bus.feedback_errors[6] = status_error;
+    bus.read_chunk_size = chunk_size;
+    arm::Sts3215ArmDriver driver(bus);
+
+    CHECK(contains(errorOf([&] { driver.connect(); }), diagnostic));
+    CHECK(bus.torque_writes.empty());
+    CHECK(lastSyncGoals(bus.written).empty());
+    bus.written.clear();
+    CHECK(contains(errorOf([&] { driver.setWristRoll(45); }), "not connected"));
+    CHECK(bus.written.empty());
+
+    bus.feedback_ids = {6, 5, 4, 3, 2, 1};
+    bus.feedback_errors.clear();
+    driver.connect();
+    driver.setWristRoll(45);
+    CHECK(lastSyncGoals(bus.written).at(6) == 2560);
+  };
+  check({1, 2, 3, 4, 5, 5}, "duplicate reply from servo id 5", 72);
+  check({1, 2, 3, 4, 5, 6, 5}, "duplicate reply from servo id 5", 72);
+  check({1, 2, 3, 4, 5}, "missing reply from servo id 6", 72);
+  check({1, 2, 3, 4, 5, 7}, "unexpected reply from servo id 7", 72);
+  check({1, 2, 3, 4, 5, 6}, "error status from servo id 6", 72, 1);
 }
 
 // True if every packet after the last SYNC_WRITE is a SYNC_READ.
@@ -735,6 +773,7 @@ int main() {
   testConnectAndReadState();
   testMoveJointsAndTorque();
   testConnectFailure();
+  testInvalidPositionRepliesPreventStartupMotion();
   testMoveWaitsForArrival();
   testMoveTimeout();
   testGripperAndWristRollWait();
