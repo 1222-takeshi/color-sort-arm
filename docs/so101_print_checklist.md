@@ -71,7 +71,8 @@ Pocket-critical parts come first so a fit problem surfaces before
 the long prints are committed:
 
 1. Motor_holder_SO101_Base - the step-3 test print: check the servo
-   pocket against a real STS3215 before anything else.
+   pocket against a real STS3215 before anything else. See the
+   [test-print figure, profile and estimate](so101_test_print.md).
 2. Motor_holder_SO101_Wrist - the second pocket variant, same check.
 3. Base_SO101 and WaveShare_Mounting_Plate_SO101 - the base stack;
    check the bus adapter seats on the plate.
@@ -105,8 +106,15 @@ the print settings before printing anything else.
 
 ## Step 3: pre-print readiness
 
+Payment for the STS3215 parts is postponed to 2027, so the physical
+pocket-fit check is pending. Prefer to print once the servo is available
+and the filament is confirmed. If the owner wants an early printer check,
+confirm the filament and get approval for one holder to check the printer
+and printed dimensions. The print-order gate still requires the real servo.
+
 - [ ] Filament on hand covers the total estimate from step 2, plus
-      one spare part's worth. (The org-side estimate for a full
+      one spare part's worth. Filament stock and type are unconfirmed.
+      (The org-side estimate for a full
       SO-101 set was roughly 51 hours of printing; treat as an
       order-of-magnitude reference, not a quote.)
 - [ ] Fasteners ready per the official BOM: M3 screws in the lengths
