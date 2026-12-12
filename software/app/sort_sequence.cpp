@@ -112,7 +112,9 @@ int runSortingCycles(int cycles, const DetectionProvider& provider,
   int done = 0;
   for (int i = 0; i < cycles; ++i) {
     if (interruptRequested()) throw InterruptedError();
-    done += runSorting(provider(), calib, driver, params);
+    const auto detections = provider();
+    if (interruptRequested()) throw InterruptedError();
+    done += runSorting(detections, calib, driver, params);
   }
   return done;
 }
