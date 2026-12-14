@@ -33,6 +33,20 @@ For each PING ID list, include only IDs that responded to the check. Use
 `[]` if the check was performed and none responded. Use joint names from
 the servo entries for the load axes and arrival timeouts.
 
+## Guided recording (Japanese CLI)
+
+To fill in a version 2 record interactively with Japanese prompts, minimal
+input (`y`/`n`, `1-6`, `1-3`), validation, atomic autosave after each answer,
+and automatic grading at the end (no hardware commands are run):
+
+```sh
+python3 tools/session_records/record_bench_session_1.py path/to/record.json
+```
+
+The script refuses to overwrite an existing file silently. Pass `--resume` to
+continue an incomplete record (only unrecorded fields are prompted), or
+`--force` to replace an existing file with a fresh session.
+
 ## Grade a record
 
 From the repository root, run:
