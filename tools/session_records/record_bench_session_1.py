@@ -114,6 +114,9 @@ def merge_with_template(loaded):
         merged_servo.update(loaded_servo)
     if "notes" in loaded:
         merged["notes"] = loaded["notes"]
+    for key, value in loaded.items():
+        if key not in merged:
+            merged[key] = value
     return merged
 
 
@@ -269,11 +272,13 @@ def _validate_target_path(path, *, resume, force):
 
 
 class _SessionPrompter:
-    def __init__(self, path, record, *, allow_replace, stdin, stdout):
+    def __init__(self, path, record, *, allow_replace, resume=False, stdin, stdout):
         self.path = path
         self.record = record
         self.allow_replace = allow_replace
-        self.saved = allow_replace and path.exists()
+        # Only a resumed record is already on disk; --force leaves the old file untouched until
+        # the first autosave replaces it.
+        self.saved = resume and path.exists()
         self.any_prompted = False
         self.stdin = stdin
         self.stdout = stdout
@@ -828,6 +833,15 @@ def _print_grade_report(path, stdout):
     return EXIT_CODES[verdict]
 
 
+def _report_save_failure(stderr, path, error):
+    stderr.write(
+        f"保存エラー: 記録を保存できませんでした ({path})。"
+        "既存のファイルおよび保存済みの回答は変更していません。\n"
+        f"詳細: {type(error).__name__}: {error}\n"
+    )
+    return 2
+
+
 def run_session(
     path,
     *,
@@ -851,7 +865,7 @@ def run_session(
         return 2
 
     prompter = _SessionPrompter(
-        path, record, allow_replace=resume or force, stdin=stdin, stdout=stdout
+        path, record, allow_replace=resume or force, resume=resume, stdin=stdin, stdout=stdout
     )
     mode_label = "再開" if resume else "新規"
     prompter.say(f"=== ベンチセッション1 記録ガイド ({mode_label} / bench_session_1 v2) ===")
@@ -870,7 +884,10 @@ def run_session(
                 f"再開コマンド: python3 tools/session_records/record_bench_session_1.py --resume {path}"
             )
         else:
-            prompter.say("まだ回答が記録されていないため、ファイルは作成していません。")
+            if force and path.exists():
+                prompter.say("まだ回答が記録されていないため、既存のファイルは変更していません。")
+            else:
+                prompter.say("まだ回答が記録されていないため、ファイルは作成していません。")
         return EXIT_CODES["INCOMPLETE"]
     except KeyboardInterrupt:
         prompter.say("\n割り込み (Ctrl+C) により記録を一時停止しました。")
@@ -880,9 +897,8 @@ def run_session(
                 f"再開コマンド: python3 tools/session_records/record_bench_session_1.py --resume {path}"
             )
         return 130
-    except OSError as error:
-        stderr.write(f"保存エラー: {error}\n")
-        return 2
+    except (OSError, ValueError, DecimalException, RecursionError) as error:
+        return _report_save_failure(stderr, path, error)
 
     try:
         prompter.ensure_saved()

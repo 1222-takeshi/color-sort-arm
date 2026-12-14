@@ -440,5 +440,85 @@ class RecordBenchSessionTest(unittest.TestCase):
             self.assertIn("--resume", result.stdout)
 
 
+    def _import_recorder(self):
+        if str(DIRECTORY) not in sys.path:
+            sys.path.insert(0, str(DIRECTORY))
+        import record_bench_session_1 as recorder
+
+        return recorder
+
+    def test_resume_preserves_unknown_top_level_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            record_path = Path(tmp) / "extra.json"
+            first = self.run_cli([str(record_path)], "-\nabc\ndef\n\n" + "q\n")
+            self.assertEqual(first.returncode, 3, first.stderr + first.stdout)
+            data = json.loads(record_path.read_text(encoding="utf-8"))
+            data["operator_extra"] = {"tag": "keep-me", "n": [1, 2]}
+            record_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+            resumed = self.run_cli(["--resume", str(record_path)], "-\n\ny\nq\n")
+            self.assertEqual(resumed.returncode, 3, resumed.stderr + resumed.stdout)
+            after = json.loads(record_path.read_text(encoding="utf-8"))
+            self.assertEqual(after["operator_extra"], {"tag": "keep-me", "n": [1, 2]})
+            self.assertIs(after["prerequisites"]["adapter_3v3_confirmed"], True)
+
+    def test_first_save_race_and_unicode_error_exit_2_without_traceback(self):
+        recorder = self._import_recorder()
+        with tempfile.TemporaryDirectory() as tmp:
+            record_path = Path(tmp) / "race.json"
+            original = '{"other": "process"}\n'
+            real_validate = recorder._validate_target_path
+
+            def validate_then_create(path, *, resume, force):
+                real_validate(path, resume=resume, force=force)
+                path.write_text(original, encoding="utf-8")  # appears before first save
+
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(recorder, "_validate_target_path", validate_then_create):
+                code = recorder.run_session(
+                    record_path, stdin=io.StringIO("2026-12-14\n"), stdout=out, stderr=err
+                )
+            self.assertEqual(code, 2)
+            self.assertIn("保存エラー", err.getvalue())
+            self.assertNotIn("Traceback", err.getvalue())
+            self.assertNotIn("保存されています", out.getvalue())
+            self.assertEqual(record_path.read_text(encoding="utf-8"), original)
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], ["race.json"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            record_path = Path(tmp) / "unicode.json"
+            out, err = io.StringIO(), io.StringIO()
+            code = recorder.run_session(
+                record_path,
+                stdin=io.StringIO("2026-12-14\nabc\n\udcff\n"),
+                stdout=out,
+                stderr=err,
+            )
+            self.assertEqual(code, 2)
+            self.assertIn("保存エラー", err.getvalue())
+            self.assertNotIn("Traceback", err.getvalue())
+            saved = json.loads(record_path.read_text(encoding="utf-8"))
+            self.assertEqual(saved["session"]["host_software_git_hash"], "abc")
+            self.assertIsNone(saved["session"]["bridge_firmware_git_hash"])
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], ["unicode.json"])
+
+    def test_force_then_immediate_quit_keeps_old_file_and_does_not_claim_saved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            record_path = Path(tmp) / "old.json"
+            original = '{"sentinel": true}\n'
+            record_path.write_text(original, encoding="utf-8")
+            result = self.run_cli(["--force", str(record_path)], "q\n")
+            self.assertEqual(result.returncode, 3, result.stderr + result.stdout)
+            self.assertEqual(record_path.read_text(encoding="utf-8"), original)
+            self.assertNotIn("--resume", result.stdout.split("一時停止しました")[-1])
+            self.assertNotIn("保存されています", result.stdout)
+            self.assertIn("既存のファイルは変更していません", result.stdout)
+
+            eof = self.run_cli(["--force", str(record_path)], "")
+            self.assertEqual(eof.returncode, 3)
+            self.assertEqual(record_path.read_text(encoding="utf-8"), original)
+            self.assertNotIn("保存されています", eof.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
