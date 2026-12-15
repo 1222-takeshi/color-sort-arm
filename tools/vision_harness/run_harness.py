@@ -117,6 +117,9 @@ def main():
     args = parser.parse_args()
 
     try:
+        # A failed run must not leave a previous run's verdict behind.
+        for name in ("report.json", "summary.txt"):
+            (args.scenes / name).unlink(missing_ok=True)
         binary = args.binary.resolve()
         report = {name: evaluate_set(binary, args.scenes / name) for name in ("clean", "degraded")}
         clean = report["clean"]
