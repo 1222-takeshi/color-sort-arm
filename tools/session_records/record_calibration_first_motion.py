@@ -182,8 +182,9 @@ def _stop_events(prompter, motion):
     else:
         for index, event in enumerate(events, 1):
             if not (event.get("resolution") or "").strip():
+                # Not a note: a bare q must pause instead of resolving the event.
                 prompter.ask_field(event, "resolution", f"停止事象 {index} の対処 ({event['observation']})",
-                                   common._parse_string, is_note=True, only_if_none=False)
+                                   common._parse_string, only_if_none=False)
         if motion["combined_reference_pose_observation"]:
             return
     while events:

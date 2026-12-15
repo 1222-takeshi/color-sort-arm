@@ -148,6 +148,16 @@ class CalibrationRecorderTest(unittest.TestCase):
         saved = json.loads(self.path.read_text(encoding="utf-8"))
         self.assertEqual(saved["first_motion"]["stop_events"][2]["joint"], "base")
 
+    def test_quit_at_pending_resolution_keeps_event_unresolved(self):
+        scripted = answers()
+        scripted[scripted.index("none"):scripted.index("none") + 1] = ["3 | 振動", ""]
+        self.assertEqual(self.run_session(scripted)[0], 1)
+        code, out, err = self.run_session(["q"], resume=True)
+        self.assertEqual(code, 3, err + out)
+        self.assertIn("ユーザー中断", out)
+        saved = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertIsNone(saved["first_motion"]["stop_events"][0]["resolution"])
+
     def test_resume_additional_markers(self):
         scripted = answers()
         end = scripted.index("1-6")
