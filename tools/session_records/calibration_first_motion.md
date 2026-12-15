@@ -1,7 +1,7 @@
 # Calibration and first-motion record
 
-Copy [the template](calibration_first_motion.template.json) for each
-session and keep `schema` as `"calibration_first_motion"` and
+Use the guided recorder or copy [the template](calibration_first_motion.template.json)
+for each session. Keep `schema` as `"calibration_first_motion"` and
 `schema_version` as the integer `1`.
 [The session procedure](../../docs/calibration_first_motion.md) is the
 source of truth for procedure and criteria.
@@ -25,6 +25,31 @@ are in pixels. Resolve file paths relative to the directory containing the recor
 | `first_motion.stop_events` | List objects with `joint` (joint name or `null` if no joint was identified), `observation` (what triggered the stop), and `resolution` (what was done, or `null` if pending). |
 | `arm_params_update_commit`, `attachments`, `notes` | Git hash if ArmParams changed, a list of relative paths to supporting files if attached, and any session-wide notes. |
 
+## Guided recording (Japanese CLI)
+
+Run from the repository root. The guide records observations offline and
+runs the existing grader when you finish.
+
+```sh
+python3 tools/session_records/record_calibration_first_motion.py path/to/record.json
+python3 tools/session_records/record_calibration_first_motion.py --resume path/to/record.json
+```
+
+- Use `y` or `n` for observations, `1-6` for all six PING replies, and joint
+  IDs or names for unknown horns. Use `none` for a confirmed empty list.
+- Enter skips an unmeasured field. At the date prompt, Enter uses today's
+  date and `-` skips it. Enter marker measurements together as `x y u v
+  residual`. Enter on a blank marker row leaves it unused. The guide offers
+  extra rows after the existing slots are full. Once PING replies and four
+  complete markers are recorded, resume skips unused marker rows.
+- Record stop events as `joint | observation | resolution`, using `-` for
+  an unidentified joint. Omit a pending resolution and enter it on resume.
+  Enter attachment paths separated by commas.
+- Each answer is saved atomically. Use `q` (`:q` in notes and observations),
+  EOF, or Ctrl+C to pause. `--resume` keeps existing answers and prompts
+  for missing values. `--force` starts a fresh record and replaces the old
+  file on the first save.
+
 ## Grade a record
 
 Run from the repository root.
@@ -36,6 +61,8 @@ python3 tools/session_records/grade_calibration_first_motion.py path/to/record.j
 The command prints a Markdown table and overall verdict. Exit codes are
 `0` for PASS, `1` for FAIL, `2` for malformed or unreadable input, and
 `3` for INCOMPLETE. A failure takes precedence over an incomplete check.
+The guided recorder uses the same codes, with `3` for a pause via `q` or EOF
+and `130` for Ctrl+C.
 The table reports reached minus goal in degrees for operator review.
 Record the combined reference-pose observation and any stop events in the
 JSON. The table reports their recording and resolution status.

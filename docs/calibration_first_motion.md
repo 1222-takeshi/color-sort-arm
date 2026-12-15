@@ -171,6 +171,9 @@ differs from its goal by more than ~5 degrees after settling.
 
 ## Sign-off
 
+Use the [guided Japanese recorder](../tools/session_records/calibration_first_motion.md#guided-recording-japanese-cli)
+to save observations during the session and grade the record offline.
+
 Paste into #4 when the session is done: the link length table with the
 measured ArmParams values (plus the commit updating software/core/ik.h, if
 they changed); the joint offset table including any sign flips; gripper
