@@ -25,6 +25,9 @@ the adapter documentation at first wiring (issue #5 acceptance).
   the LED switches to a fast blink until the next second boundary and
   the drop counter resets; sustained overflow means the host is not
   draining fast enough.
+- stdio is USB CDC only (`pico_enable_stdio_uart(... 0)`): UART0 is the
+  servo bus, so the SDK default of stdio on UART0 would send host traffic
+  to the bus. `ctest` in `../bridge/` guards this.
 - Traffic model is request/response, so the polling pump is enough;
   this is not a sustained full-duplex 1 Mbps streaming design.
 
