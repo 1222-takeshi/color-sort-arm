@@ -291,6 +291,36 @@ class RecordEsp32camAcceptanceTest(unittest.TestCase):
             self.assertEqual(saved["f_calibration"]["check_points"][4]["measured_y_mm"], 5)
             self.assertEqual(saved["f_calibration"]["check_points"][4]["reported_x_mm"], 6)
 
+    def test_resume_keeps_partial_named_lists_free_of_duplicates(self):
+        template = json.loads(TEMPLATE.read_text(encoding="utf-8"))
+        template["e_detection"]["objects"] = [
+            {"label": "green", "marked_x_mm": 1, "marked_y_mm": 2}]
+        template["f_calibration"]["check_points"] = [{"id": "check_3"}, {"id": "mine"}]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "partial.json"
+            path.write_text(json.dumps(template), encoding="utf-8")
+            code, _, err = self.run_inline(path, ["2026-12-14"], resume=True)
+            self.assertEqual(code, 3, err)
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            objects = saved["e_detection"]["objects"]
+            self.assertEqual(sorted(o["label"] for o in objects),
+                             ["blue", "green", "red", "yellow"])
+            self.assertEqual(next(o for o in objects if o["label"] == "green")["marked_x_mm"], 1)
+            ids = [p["id"] for p in saved["f_calibration"]["check_points"]]
+            self.assertEqual(len(ids), len(set(ids)))
+            self.assertIn("check_3", ids)
+            self.assertIn("mine", ids)
+            self.assertEqual(len(ids), 4)
+            again = self.run_inline(path, [], resume=True)
+            self.assertEqual(again[0], 3, again[2])
+
+    def test_huge_exponent_measurements_are_rejected_instead_of_stalling_grader(self):
+        for raw in ("1e999999999", "1e-999999999", "0." + "1" * 200):
+            with self.assertRaises(ValueError, msg=raw):
+                recorder._nonneg(raw)
+        self.assertEqual(str(recorder._nonneg("12.5")), "12.5")
+        self.assertEqual(recorder._nonneg("0"), 0)
+
     def test_first_save_race_and_unicode_error_exit_2_without_traceback(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "race.json"

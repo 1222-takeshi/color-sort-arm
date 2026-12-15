@@ -19,7 +19,7 @@ try:
         _parse_bool,
         _parse_date,
         _parse_int,
-        _parse_number,
+        _parse_number as _parse_bench_number,
         _parse_string,
         _report_save_failure,
         _validate_target_path,
@@ -36,7 +36,7 @@ except ImportError:
         _parse_bool,
         _parse_date,
         _parse_int,
-        _parse_number,
+        _parse_number as _parse_bench_number,
         _parse_string,
         _report_save_failure,
         _validate_target_path,
@@ -48,6 +48,8 @@ TEMPLATE_PATH = Path(__file__).with_name("esp32cam_acceptance.template.json")
 SCRIPT_HINT = "python3 tools/session_records/record_esp32cam_acceptance.py"
 LABEL_JA = {"red": "赤", "green": "緑", "blue": "青", "yellow": "黄"}
 HSV_MAXIMA = (179, 255, 255)
+MAX_EXPONENT = 300
+MAX_DIGITS = 100
 ERRORS = (OSError, ValueError, DecimalException, RecursionError)
 
 
@@ -61,6 +63,39 @@ def load_template():
         )
 
 
+def _identifier(template):
+    """Return the key that names entries of a template list of objects, if any."""
+    if template and all(isinstance(item, dict) for item in template):
+        for key in ("label", "id"):
+            if all(isinstance(item.get(key), str) for item in template):
+                return key
+    return None
+
+
+def _merge_entries(template, loaded, identifier):
+    """Merge named entries by identifier so a partial list never gains duplicates."""
+    by_name = {item[identifier]: item for item in template}
+    used = {item.get(identifier) for item in loaded if isinstance(item, dict)} & by_name.keys()
+    merged = []
+    for index, item in enumerate(loaded):
+        base = None
+        if isinstance(item, dict):
+            name = item.get(identifier)
+            if isinstance(name, str) and name in by_name:
+                base = by_name[name]
+            elif index < len(template) and template[index][identifier] not in used:
+                base = template[index]
+                used.add(base[identifier])
+        merged.append(_merge(base, item) if base is not None else item)
+    for item in template:
+        if len(merged) >= len(template):
+            break
+        if item[identifier] not in used:
+            merged.append(item)
+            used.add(item[identifier])
+    return merged
+
+
 def _merge(template, loaded):
     """Fill keys omitted from loaded using the template; keep every loaded value and unknown key."""
     if isinstance(template, dict) and isinstance(loaded, dict):
@@ -69,6 +104,9 @@ def _merge(template, loaded):
         merged.update({key: value for key, value in loaded.items() if key not in template})
         return merged
     if isinstance(template, list) and isinstance(loaded, list):
+        identifier = _identifier(template)
+        if identifier is not None:
+            return _merge_entries(template, loaded, identifier)
         merged = [_merge(template[i], item) if i < len(template) else item
                   for i, item in enumerate(loaded)]
         merged.extend(template[len(loaded):])
@@ -82,6 +120,16 @@ def merge_with_template(loaded):
     """Validate a loaded record with the grader, then fill omitted template keys."""
     grade(loaded)
     return _merge(load_template(), loaded)
+
+
+def _parse_number(raw, *, min_value=None):
+    """Parse a measurement, refusing magnitudes that would stall exact grading."""
+    value = _parse_bench_number(raw, min_value=min_value)
+    if isinstance(value, Decimal) and value and (
+        abs(value.adjusted()) > MAX_EXPONENT or len(value.as_tuple().digits) > MAX_DIGITS
+    ):
+        raise ValueError("桁数または指数が大きすぎます。")
+    return value
 
 
 def _parse_http_status(raw):
