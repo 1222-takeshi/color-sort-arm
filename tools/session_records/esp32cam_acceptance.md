@@ -24,6 +24,24 @@ The grader prints a Markdown table and an overall verdict. The exit code identif
 | 2 | Input error |
 | 3 | INCOMPLETE |
 
+## Guided recording (Japanese CLI)
+
+To fill in a record interactively with Japanese prompts, minimal input
+(`y`/`n`, numbers, short lists), validation, atomic autosave after each
+answer, and automatic grading at the end (no camera or network access):
+
+```sh
+python3 tools/session_records/record_esp32cam_acceptance.py path/to/record.json
+```
+
+It refuses to overwrite an existing file silently. Pass `--resume` to
+continue an incomplete record (only unrecorded fields are prompted;
+unknown keys are preserved), or `--force` to replace an existing file with
+a fresh session. Enter skips a field, `q` stops (`:q` in note fields).
+Frozen-repeat and `final_hsv_ranges` prompts appear only when tuning was
+performed. It asks for the four template check points; to add more, edit
+the JSON and resume. Exit codes match the grader, plus `130` after Ctrl+C.
+
 ## Export tuned HSV ranges
 
 Once the whole record grades overall `PASS` and `tuning_performed` is true,
