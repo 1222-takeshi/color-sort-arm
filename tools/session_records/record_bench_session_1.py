@@ -272,13 +272,14 @@ def _validate_target_path(path, *, resume, force):
 
 
 class _SessionPrompter:
-    def __init__(self, path, record, *, allow_replace, resume=False, stdin, stdout):
+    def __init__(self, path, record, *, allow_replace, resume=False, needs_save=False, stdin, stdout):
         self.path = path
         self.record = record
         self.allow_replace = allow_replace
         # Only a resumed record is already on disk; --force leaves the old file untouched until
         # the first autosave replaces it.
         self.saved = resume and path.exists()
+        self.needs_save = needs_save
         self.any_prompted = False
         self.stdin = stdin
         self.stdout = stdout
@@ -291,9 +292,10 @@ class _SessionPrompter:
         save_record(self.path, self.record, allow_replace=self.allow_replace)
         self.allow_replace = True
         self.saved = True
+        self.needs_save = False
 
     def ensure_saved(self):
-        if not self.saved:
+        if not self.saved or self.needs_save:
             self._autosave()
 
     def ask_field(
@@ -311,6 +313,15 @@ class _SessionPrompter:
     ):
         if only_if_none and container.get(key) is not None:
             return False
+        value = self.ask(label, parser, hint=hint, empty_value=empty_value,
+                         skip_token=skip_token, is_note=is_note)
+        if value is not None:
+            container[key] = value
+            self._autosave()
+        return True
+
+    def ask(self, label, parser, *, hint="", empty_value=None, skip_token=None, is_note=False):
+        """Read and validate one answer, returning None for a skipped prompt."""
         self.any_prompted = True
         suffix = f" {hint}" if hint else ""
         prompt = f"{label}{suffix}: "
@@ -324,20 +335,13 @@ class _SessionPrompter:
             if raw == ":q" or (not is_note and raw.lower() in QUIT_TOKENS):
                 raise _StopSession(eof=False)
             if skip_token is not None and raw == skip_token:
-                return True
+                return None
             if raw == "":
-                if empty_value is not None and container.get(key) != empty_value:
-                    container[key] = empty_value
-                    self._autosave()
-                return True
+                return empty_value
             try:
-                value = parser(raw)
+                return parser(raw)
             except ValueError as error:
                 self.say(f"  無効な入力です: {error}")
-                continue
-            container[key] = value
-            self._autosave()
-            return True
 
 
 def _run_prompts(prompter, record, *, resume, today_str):
