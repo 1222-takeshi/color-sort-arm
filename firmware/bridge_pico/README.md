@@ -25,13 +25,18 @@ the adapter documentation at first wiring (issue #5 acceptance).
   the LED switches to a fast blink until the next second boundary and
   the drop counter resets; sustained overflow means the host is not
   draining fast enough.
+- The bridge enables USB CDC stdio and disables UART stdio. The SDK
+  defaults to UART0 on the Pico, where the servo bus is wired. The
+  `bridge_pico_stdio_config` host test checks both settings.
 - Traffic model is request/response, so the polling pump is enough;
   this is not a sustained full-duplex 1 Mbps streaming design.
 
 ## Build and flash
 
-Use a complete Arm GCC toolchain with a C library (the Arm GNU
-Toolchain release works; a newlib-less install fails at link time).
+Use a Pico SDK checkout with TinyUSB available through its submodule or
+`PICO_TINYUSB_PATH`. Use a complete Arm GCC toolchain with a C library
+(the Arm GNU Toolchain release works; a newlib-less install fails at
+link time).
 
 ```sh
 PICO_SDK_PATH=~/pico/pico-sdk cmake -S . -B build
