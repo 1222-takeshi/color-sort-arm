@@ -98,7 +98,7 @@ def _parse_steps(raw):
     return value
 
 
-def _group(prompter, container, fields, *, heading=None):
+def _group(prompter, container, fields, *, heading=None, optional=()):
     prompted = False
     for key, label, parser in fields:
         if container.get(key) is not None:
@@ -106,7 +106,8 @@ def _group(prompter, container, fields, *, heading=None):
         if heading and not prompted:
             prompter.say(f"\n{heading}")
         prompted = prompter.ask_field(container, key, label, parser,
-                                      hint="[y/n]" if parser is common._parse_bool else "")
+                                      hint="[y/n]" if parser is common._parse_bool else "",
+                                      empty_value="" if key in optional else None)
     return prompted
 
 
@@ -209,13 +210,16 @@ def _run_prompts(prompter, record, today):
     boolean = common._parse_bool
     string = common._parse_string
     session = record["session"]
-    if any(session[key] is None for key in ("date", "operator", "host_software_git_hash")):
+    if any(session[key] is None for key in ("date", "operator", "host_software_git_hash", "notes")):
         prompter.say("\nセッション情報")
         prompter.ask_field(session, "date", "実施日 (YYYY-MM-DD)", common._parse_date,
                            hint=f"[Enter={today}, -=スキップ]", empty_value=today, skip_token="-")
         _group(prompter, session, (("operator", "作業者 (任意)", string),
-                                  ("host_software_git_hash", "ホスト側ソフトウェアの Git ハッシュ (任意)", string)))
-        _notes(prompter, session, "セッション情報のメモ (任意)")
+                                  ("host_software_git_hash", "ホスト側ソフトウェアの Git ハッシュ (任意)", string)),
+               optional=("operator", "host_software_git_hash"))
+        if not session["notes"]:
+            prompter.ask_field(session, "notes", "セッション情報のメモ (任意)", string,
+                               empty_value="", is_note=True, only_if_none=False)
 
     _group(prompter, record["prerequisites"], (
         ("bring_up_done", "サーボの立ち上げ確認は済んだか", boolean),
@@ -273,9 +277,10 @@ def _run_prompts(prompter, record, today):
     _group(prompter, record, (
         ("arm_params_update_commit", "ArmParams を更新した Git ハッシュ (任意)", string),
         ("attachments", "添付ファイルの相対パス [コンマ区切り / none=なし]", _parse_attachments),
-    ))
-    if prompter.any_prompted:
-        _notes(prompter, record, "全体メモ (任意)")
+    ), optional=("arm_params_update_commit",))
+    if record["notes"] is None or (record["notes"] == "" and prompter.any_prompted):
+        prompter.ask_field(record, "notes", "全体メモ (任意)", string,
+                           empty_value="", is_note=True, only_if_none=False)
 
 
 def _error(stderr, message):
@@ -296,6 +301,8 @@ def run_session(path, *, resume=False, force=False, stdin=None, stdout=None, std
         template = load_record(TEMPLATE_PATH)
         loaded = load_record(path) if resume else template
         record = _merge(template, loaded) if resume else template
+        if not resume:
+            record["session"]["notes"] = record["notes"] = None
         prompter = common._SessionPrompter(path, record, allow_replace=resume or force, resume=resume,
                                           needs_save=record != loaded, stdin=stdin, stdout=stdout)
         prompter.say("=== 校正・初動確認の記録ガイド ===")

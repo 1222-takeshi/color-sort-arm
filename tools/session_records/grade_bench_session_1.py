@@ -175,7 +175,7 @@ def grade(record):
         details.append(f"wall time {wall_time} s")
     if timeouts is not None:
         details.append("arrival timeouts " + (", ".join(timeouts) or "none listed"))
-    if stdout_file is not None:
+    if stdout_file:
         details.append("stdout file recorded")
     rows.append(("Step 3", "REPORT ONLY", ", ".join(details)))
 
