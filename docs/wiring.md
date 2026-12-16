@@ -58,9 +58,11 @@ assembly phase A: **confirm the adapter's UART side is 3.3 V logic**
 (silkscreen / manual) before connecting GP1 - if the adapter is a
 5 V UART model, do not wire it directly to the Pico; resolve this
 first. Some adapters also have a USB/UART mode jumper; set it to
-UART. Diagnostic: the bridge Pico blinks its LED fast while it is
-dropping bytes - if that happens in operation, suspect baud rate,
-wiring, or a flooded host.
+UART. The bridge Pico normally schedules LED toggles 1 s apart. If
+either ring buffer drops a byte, the phase after the next toggle is
+scheduled for 100 ms. Fast blinking continues only while at least one
+byte drops in each short phase. See the
+[bridge firmware notes](../firmware/bridge_pico/README.md#behavior-notes) for timing details.
 
 ## Pan-tilt mount (Pico + PCA9685)
 
