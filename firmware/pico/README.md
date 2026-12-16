@@ -72,6 +72,16 @@ cp build/pan_tilt_pico.uf2 /Volumes/RPI-RP2/
 - If the PCA9685 does not answer on I2C, the onboard LED blinks and init
   is retried once per second; no pulses are emitted and no commands are
   processed in that state.
+- Every I2C write is bounded by `i2c_write_timeout_us()` at 2 ms. A write
+  is 140 us on the wire at 400 kHz (560 us at 100 kHz) and the PCA9685
+  never clock-stretches, so 2 ms is ~14x the real time yet a stuck bus
+  costs at most 4 ms per 20 ms cycle (two axes) instead of hanging.
+- If pose writes fail at runtime (cable pulled, chip browned out), the
+  onboard LED stays solid on. Writes keep being retried each cycle; once
+  they succeed the PCA9685 is re-initialised and the LED goes off.
+- Host tests: `cmake -S firmware/pan_tilt -B build && cmake --build build
+  && ctest --test-dir build` (includes `pca9685_tests`, a fake-bus test of
+  the driver and fault latch).
 - First power-up: run the servos unloaded (horns off), confirm the center
   at boot, then send `SWEEP ON` to confirm the sweep direction before
   attaching the camera holder.
