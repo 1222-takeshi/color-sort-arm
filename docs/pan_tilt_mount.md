@@ -120,7 +120,7 @@ tolerance. Generated 2026-11-28 with CadQuery 2.8.0:
 
 | Part | Bounding box [mm] |
 |---|---|
-| 12_cam_holder_v3 | 56.0 x 16.0 x 55.0 |
+| 12_cam_holder_v3 | 56.0 x 16.0 x 55.0 (CASE_D = 12.0 placeholder; see the follow-up below) |
 | 13_cam_tilt_arm_v2 | 34.0 x 14.0 x 56.0 (unchanged) |
 | 14_pole_segment_70 | 30.0 x 30.0 x 70.0 (unchanged) |
 
@@ -138,3 +138,11 @@ lens window offsets LENS_DX = -2.4, LENS_DY = -11.6 (lens at
 20.6 mm from the case left edge, 12.9 mm above its bottom edge).
 The temporary case's own depth was never measured and no longer
 needs to be: the formal case supersedes it.
+
+With CASE_D = 12.6 the holder is 0.6 mm deeper than in the table
+above: `cad/pan_tilt.py` (CadQuery 2.8.0) prints
+`12_cam_holder_v3: 56.0 x 16.6 x 55.0 mm`. The depth is the back
+plate plus the case plus the front slack: WALL + CASE_D + 1.0 =
+3.0 + 12.6 + 1.0 = 16.6 mm. Width, height and the other two parts
+are unchanged. Nothing has been printed, so this depth has not been
+checked on a printed part.

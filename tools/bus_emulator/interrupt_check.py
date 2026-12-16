@@ -23,6 +23,9 @@ import tempfile
 import threading
 import time
 
+# Find the sibling pty_check even under python -I or PYTHONSAFEPATH,
+# which leave the script's own directory off sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pty_check import open_pty, read_log, relay, stop_process
 
 SIGNAL_AFTER = 2.0

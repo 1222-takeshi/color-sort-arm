@@ -10,7 +10,7 @@ each reply to its instruction.
 ## Opt-in CTest suite
 
 From the repository root, configure a separate build and run the three
-bus harnesses:
+bus harnesses with their start-up checks:
 
 ```sh
 cmake -S software -B /tmp/color-sort-bus-build -DENABLE_BUS_HARNESSES=ON
@@ -22,7 +22,10 @@ cmake --build /tmp/color-sort-bus-build
 and synthetic rehearsal require a native Unix build, PTYs, and Python
 3.8 or newer with its standard library. They use the built `color_sort`
 binary and run one at a time even with parallel CTest. No OpenCV,
-hardware, or network access is needed.
+hardware, or network access is needed. Three start-up checks
+(`bus_*_isolated_start`) run each script's `--help` under `python -I`,
+so the scripts also start when their own directory is not on
+`sys.path` (`-I` or `PYTHONSAFEPATH`); they open no PTY.
 
 Allow about a minute for the suite on DGX Spark. macOS verification is
 still needed.
@@ -50,6 +53,18 @@ python3 tools/bus_emulator/sts3215_emulator.py --port /dev/pts/X --baud 1000000 
 ```
 
 Baud defaults to 1000000 and logging defaults to stdout.
+
+## SIGINT check
+
+With the same build:
+
+```sh
+python3 tools/bus_emulator/interrupt_check.py --bin /tmp/color-sort-build/color_sort
+```
+
+It sends SIGINT 2 s after `color_sort` starts and grades S1a-S1c, which
+are listed in the script's docstring (registered 2026-12-02; see also
+`docs/stop_behavior.md`).
 
 ## Acceptance criteria (pre-registered 2026-11-29)
 

@@ -180,6 +180,13 @@ if(ENABLE_BUS_HARNESSES)
   set_tests_properties(bus_pty_check bus_interrupt_check PROPERTIES TIMEOUT 75)
   # Rehearsal can spend another 60 seconds waiting for emulator shutdown.
   set_tests_properties(bus_synthetic_rehearsal PROPERTIES TIMEOUT 135)
+  # Each entry script must start without its own directory on sys.path
+  # (python -I or PYTHONSAFEPATH). --help exits before any PTY is opened.
+  foreach(script pty_check interrupt_check rehearsal)
+    add_test(NAME bus_${script}_isolated_start
+             COMMAND Python3::Interpreter -I -B "${bus_harness_dir}/${script}.py" --help)
+    set_tests_properties(bus_${script}_isolated_start PROPERTIES LABELS bus_harness)
+  endforeach()
 endif()
 
 if(OpenCV_FOUND)
