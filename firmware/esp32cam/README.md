@@ -77,6 +77,16 @@ HTTP on port 80.
 or a frame cannot be taken; `/stream` also answers `503` while another
 viewer is connected.
 
+If camera initialization fails, setup still starts Wi-Fi and attempts
+to start the HTTP server. When the server is reachable, `/status`
+answers `200` with the usual JSON and a hard-coded `framesize` of
+`VGA`. `/capture` and `/stream` answer `503` with the plain-text body
+`camera not initialized`. The serial log (115200) shows
+`Camera init failed: 0x<err>` once at boot, followed by
+`Camera not initialized; check ribbon cable and pin map` about every
+10 seconds. Camera initialization runs once at boot. Fix the cause and
+reset the board.
+
 ```sh
 curl -o frame.jpg http://<ip>/capture
 curl http://<ip>/status
