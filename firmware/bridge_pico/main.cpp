@@ -5,8 +5,9 @@
 // bridge does no framing; packet recovery lives on the host
 // (sts::StreamParser). Servo-bus traffic is request/response on a
 // half-duplex bus, so a polling pump with ring buffers is sufficient;
-// dropped bytes (ring full) are counted and blinked out on the LED
-// rather than silently lost.
+// dropped bytes (ring full) and UART RX hardware errors (framing,
+// parity, break, overrun) are counted and blinked out on the LED rather
+// than silently lost. Nothing is ever injected into the USB stream.
 //
 // Wiring: UART0 GP0 (TX) / GP1 (RX) to the bus adapter's RX / TX,
 // 1,000,000 baud 8N1. Servo power never comes from the Pico.
@@ -14,23 +15,33 @@
 #include "pico/stdlib.h"
 #include "pico/time.h"
 
+#include "firmware/bridge/fault_counters.h"
 #include "firmware/bridge/ring_buffer.h"
 
 namespace {
 constexpr uint kBaud = 1000000;
 bridge::RingBuffer<4096> g_to_bus;   // host -> bus
 bridge::RingBuffer<4096> g_to_host;  // bus -> host
-uint32_t g_dropped = 0;
+bridge::FaultCounters g_faults;
+
+// The host-tested bit positions must match the SDK's register layout.
+static_assert(bridge::kUartDrFramingError == UART_UARTDR_FE_BITS);
+static_assert(bridge::kUartDrParityError == UART_UARTDR_PE_BITS);
+static_assert(bridge::kUartDrBreakError == UART_UARTDR_BE_BITS);
+static_assert(bridge::kUartDrOverrunError == UART_UARTDR_OE_BITS);
 
 void pump() {
   // USB -> ring (non-blocking read).
   int c;
   while ((c = getchar_timeout_us(0)) >= 0) {
-    if (!g_to_bus.push(static_cast<uint8_t>(c))) ++g_dropped;
+    if (!g_to_bus.push(static_cast<uint8_t>(c))) g_faults.noteDrop();
   }
-  // UART -> ring.
+  // UART -> ring. Read the data register directly (uart_getc() masks
+  // the error flags); the byte is forwarded even if flagged.
   while (uart_is_readable(uart0)) {
-    if (!g_to_host.push(uart_getc(uart0))) ++g_dropped;
+    const uint32_t dr = uart_get_hw(uart0)->dr;
+    g_faults.noteUartRx(dr);
+    if (!g_to_host.push(static_cast<uint8_t>(dr & 0xFF))) g_faults.noteDrop();
   }
   // Ring -> UART.
   uint8_t byte;
@@ -57,12 +68,11 @@ int main() {
   absolute_time_t next_blink = get_absolute_time();
   for (;;) {
     pump();
-    // Heartbeat: slow blink; fast blink while drops are unreported.
+    // Heartbeat: slow blink; fast blink while faults are unreported
+    // (100 ms phases for ring drops, 50 ms for UART RX errors).
     if (time_reached(next_blink)) {
       gpio_put(led, !gpio_get(led));
-      const int period_ms = g_dropped > 0 ? 100 : 1000;
-      if (g_dropped > 0 && period_ms == 100) g_dropped = 0;
-      next_blink = delayed_by_ms(next_blink, period_ms);
+      next_blink = delayed_by_ms(next_blink, g_faults.takeBlinkPeriodMs());
     }
   }
 }

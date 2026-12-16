@@ -61,7 +61,9 @@ first. Some adapters also have a USB/UART mode jumper; set it to
 UART. The bridge Pico normally schedules LED toggles 1 s apart. If
 either ring buffer drops a byte, the phase after the next toggle is
 scheduled for 100 ms. Fast blinking continues only while at least one
-byte drops in each short phase. See the
+byte drops in each short phase. A UART receive error (framing, break,
+overrun) uses a faster 50 ms phase instead: suspect baud rate, wiring or
+noise, or the Pico being too slow draining the UART. See the
 [bridge firmware notes](../firmware/bridge_pico/README.md#behavior-notes) for timing details.
 
 ## Pan-tilt mount (Pico + PCA9685)

@@ -30,6 +30,21 @@ the adapter documentation at first wiring (issue #5 acceptance).
   off phase after the next toggle. A drop in every short phase sustains a
   200 ms scheduled cycle (5 Hz). The firmware checks the deadline after
   forwarding, so a slow pass can delay a toggle.
+- UART RX hardware errors are counted from the PL011 data register
+  flags (framing, parity, break, overrun; parity cannot occur with the
+  8N1 format but is counted for completeness). The flagged byte is still
+  forwarded unchanged: the bridge stays transparent and the host
+  validates checksums. At a toggle, if any UART error was seen since the
+  previous toggle, the next phase is 50 ms instead of 100 ms (UART errors
+  take priority over ring drops), so a 50 ms phase means a UART error and
+  a 100 ms phase means a ring-buffer drop. Counts are per character with
+  a flag (a break counts as both break and framing; one overrun flag can
+  cover several lost characters), so they are event counts, not byte
+  counts. Per-kind lifetime totals live in RAM (`g_faults`, readable with
+  a debugger) and are deliberately not sent over USB: adding anything to
+  the CDC stream would corrupt the servo packets, and a side channel
+  would be a host protocol change. Host code that wants to detect line
+  noise still sees it as checksum failures in `sts::StreamParser`.
 - The bridge enables USB CDC stdio and disables UART stdio. The SDK
   defaults to UART0 on the Pico, where the servo bus is wired. The
   `bridge_pico_stdio_config` host test checks both settings.
