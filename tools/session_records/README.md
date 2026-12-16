@@ -1,5 +1,7 @@
 # Bench session 1 record
 
+The session-record tools require Python 3.8 or newer.
+
 Copy [the template](bench_session_1.template.json) for each session. Keep
 `schema` as `"bench_session_1"`, `schema_version` as the integer `2`, and
 the six servo entries in ID order.

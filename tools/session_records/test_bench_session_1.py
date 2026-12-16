@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 def blank(fields, **defaults):
-    return dict.fromkeys(fields.split()) | defaults
+    return {**dict.fromkeys(fields.split()), **defaults}
 
 
 def keys(value):

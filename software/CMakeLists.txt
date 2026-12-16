@@ -128,9 +128,9 @@ if(ENABLE_BUS_HARNESSES)
 elseif(ENABLE_VISION_HARNESS)
   find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
 else()
-  find_package(Python3 QUIET COMPONENTS Interpreter)
+  find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
 endif()
-if(Python3_Interpreter_FOUND)
+if(Python3_FOUND)
   add_test(NAME session_record_tests
            COMMAND Python3::Interpreter -m unittest discover -s tools/session_records
            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/..")

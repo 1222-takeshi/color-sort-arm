@@ -24,8 +24,8 @@ The harness passes only if both criteria hold:
   inclusive axis limits, and has forward-modelled aim error at most 0.5 mm.
 - 100% of out-of-range targets are flagged unreachable.
 
-From the repository root, build the aiming driver and run the Python 3
-standard-library grader:
+From the repository root, build the aiming driver and run the standard-library
+grader with Python 3.8 or newer.
 
 ```sh
 cmake -S software -B build
