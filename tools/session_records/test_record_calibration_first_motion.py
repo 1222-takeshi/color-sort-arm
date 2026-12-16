@@ -43,6 +43,13 @@ class CalibrationRecorderTest(unittest.TestCase):
         code, out, err = self.run_session(answers())
         self.assertEqual(code, 0, err + out)
         self.assertIn("校正", out)
+        self.assertIn(
+            "カメラ平面校正 (完了したマーカーは4点以上、残差は各2 mm以下が基準)\n"
+            "【注意】平面校正エクスポーターを使うには、測定値がそろったマーカーがちょうど4点必要です。\n"
+            "保存した平面校正ファイルのパス", out,
+        )
+        self.assertEqual(out.count("\n関節オフセット校正\n"), 1)
+        self.assertRegex(out, r"\n関節オフセット校正\n[^\n]* \(ID 1\) の基準姿勢")
         self.assertIn("**Overall: PASS**", out)
         saved = json.loads(self.path.read_text(encoding="utf-8"))
         self.assertEqual(saved["session"]["date"], "2026-12-15")
@@ -54,6 +61,8 @@ class CalibrationRecorderTest(unittest.TestCase):
         before = self.path.read_bytes()
         resumed = self.run_session(resume=True)
         self.assertEqual(resumed[0], 0, resumed[1] + resumed[2])
+        self.assertNotIn("関節オフセット校正", resumed[1])
+        self.assertNotIn("平面校正エクスポーター", resumed[1])
         self.assertNotIn("マーカー 5 [", resumed[1])
         self.assertEqual(self.path.read_bytes(), before)
 
@@ -77,6 +86,16 @@ class CalibrationRecorderTest(unittest.TestCase):
         rejected = run_tool("export_plane_calibration.py")
         self.assertEqual((rejected.returncode, rejected.stdout), (2, ""))
         self.assertIn("5 complete markers", rejected.stderr)
+
+    def test_resume_shows_joint_heading_before_first_pending_prompt(self):
+        record = passing_record()
+        record["session"].update(date="2026-12-14", operator="作業者", host_software_git_hash="abc")
+        record["joint_calibration"][-1]["recheck_deg"] = None
+        self.path.write_text(json.dumps(record), encoding="utf-8")
+
+        code, out, err = self.run_session(["q"], resume=True)
+        self.assertEqual(code, 3, err + out)
+        self.assertIn("\n関節オフセット校正\nグリッパー (ID 6) の再確認時の基準角からの差", out)
 
     def test_invalid_input_retries_and_grader_reports_missing_and_failed(self):
         scripted = answers()
@@ -179,7 +198,7 @@ class CalibrationRecorderTest(unittest.TestCase):
         self.assertEqual(self.run_session(scripted[:end] + ["40 40 50 50 0", "q"])[0], 3)
         code, out, err = self.run_session(["50 50 60 60 0", "", *scripted[end:]], resume=True)
         self.assertEqual(code, 0, err + out)
-        self.assertIn("追加マーカー 8", out)
+        self.assertIn("ちょうど4点必要です。\n追加マーカー 8", out)
         saved = json.loads(self.path.read_text(encoding="utf-8"))
         self.assertEqual([row["id"] for row in saved["camera_calibration"]["markers"]], list(range(1, 9)))
 

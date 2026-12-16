@@ -128,8 +128,9 @@ def _camera(prompter, camera, *, before_motion):
     recorded_counts = [sum(row.get(key) is not None for key in MARKER_FIELDS) for row in markers]
     ask_unused = before_motion or recorded_counts.count(len(MARKER_FIELDS)) < 4
     needs_measurements = any(count < len(MARKER_FIELDS) for count in recorded_counts if count or ask_unused)
-    if camera["calibration_file"] is None or needs_measurements:
+    if camera["calibration_file"] is None or needs_measurements or before_motion:
         prompter.say("\nカメラ平面校正 (完了したマーカーは4点以上、残差は各2 mm以下が基準)")
+        prompter.say("【注意】平面校正エクスポーターを使うには、測定値がそろったマーカーがちょうど4点必要です。")
     prompter.ask_field(camera, "calibration_file", "保存した平面校正ファイルのパス", common._parse_string)
     for row, count in zip(markers, recorded_counts):
         label = f"マーカー {row['id']}"
@@ -238,13 +239,15 @@ def _run_prompts(prompter, record, today):
         ("shoulder_z_mm", "作業面から肩軸までの高さ [mm]", _parse_number),
         ("shoulder_offset_mm", "ベース軸から肩軸までの水平オフセット [mm]", _parse_number),
     ), heading="リンク寸法 (2回目の測定値)")
+    joint_heading = "関節オフセット校正"
     for row in record["joint_calibration"]:
         label = f"{common.JOINT_JA[row['joint']]} (ID {row['id']})"
         fields = [("reference_pose_steps", f"{label} の基準姿勢の生ステップ値", _parse_steps)]
         if "sign_flip" in row:
             fields.append(("sign_flip", f"{label} は IK の符号規約と逆か", boolean))
         fields.append(("recheck_deg", f"{label} の再確認時の基準角からの差 [度]", _parse_number))
-        _group(prompter, row, fields)
+        if _group(prompter, row, fields, heading=joint_heading):
+            joint_heading = None
     _group(prompter, record["gripper"], (
         ("closed_steps", "閉じたときの生ステップ値", _parse_steps),
         ("open_steps", "開いたときの生ステップ値", _parse_steps),
