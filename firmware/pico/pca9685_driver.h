@@ -20,12 +20,11 @@ constexpr uint32_t writeTimeUs(uint32_t payload_bytes, uint32_t baud_hz) {
 // Longest write the driver issues: register byte + 4 channel bytes.
 constexpr uint32_t kMaxPayloadBytes = 5;
 
-// Upper bound on one I2C write. The PCA9685 does not clock-stretch, so a
-// healthy write takes only its wire time: 140 us at 400 kHz (560 us even at
-// 100 kHz). 2 ms is >= 3.5x the slowest case and ~14x the real one, so
-// jitter never trips it, yet a stuck bus (SDA/SCL held low, missing
-// pull-ups, a dead chip) costs at most 2 ms instead of blocking forever.
+// 2 ms leaves margin over the estimated wire time of a full write:
+// 140 us at 400 kHz or 560 us at 100 kHz.
 constexpr uint32_t kWriteTimeoutUs = 2000;
+constexpr uint32_t kOscillatorStartupUs = 1000;
+constexpr uint32_t kInitBudgetUs = 4 * kWriteTimeoutUs + kOscillatorStartupUs;
 static_assert(kWriteTimeoutUs >=
                   3 * writeTimeUs(kMaxPayloadBytes, kI2cSlowestBaudHz),
               "timeout must leave margin over the slowest wire time");
@@ -49,14 +48,13 @@ class Driver {
   // Set the PWM frequency (50 Hz for hobby servos) and enable
   // auto-increment. Returns false on any I2C error or timeout.
   bool init(double freq_hz = 50.0) {
-    if (!writeReg(kMode1, 0x00)) return false;  // normal mode (not a reset)
     // Prescale can only be set while MODE1.SLEEP is on.
     const uint8_t prescale =
         static_cast<uint8_t>(25.0e6 / (4096.0 * freq_hz) - 1.0 + 0.5);
     if (!writeReg(kMode1, 0x10)) return false;  // sleep
     if (!writeReg(kPrescale, prescale)) return false;
     if (!writeReg(kMode1, 0x20)) return false;  // wake, auto-increment
-    bus_.delayUs(1000);  // oscillator stabilisation after wake
+    bus_.delayUs(kOscillatorStartupUs);
     if (!writeReg(kMode1, 0xA0)) return false;  // restart + auto-increment
     return true;
   }
@@ -92,24 +90,16 @@ class Driver {
   uint8_t address_;
 };
 
-// Latches an I2C fault while writes fail so the firmware can surface it
-// (main.cpp lights the LED). While faulted, a cycle whose writes all
-// succeed first re-runs init(), because a chip that browned out or was
-// hot-plugged has lost its prescale/MODE1 setup and would otherwise ACK
-// writes yet emit no correct pulses. The fault clears only once init()
-// succeeds.
+// A reset PCA9685 can acknowledge writes with auto-increment disabled.
+// Restore its configuration before retrying the pose after a failure.
 class FaultLatch {
  public:
-  template <typename ReinitFn>
-  bool update(bool writes_ok, ReinitFn reinit) {
-    if (!writes_ok) {
-      faulted_ = true;
-    } else if (faulted_ && reinit()) {
-      faulted_ = false;
-    }
+  template <typename ReinitFn, typename WritePoseFn>
+  bool update(ReinitFn reinit, WritePoseFn write_pose) {
+    if (faulted_ && !reinit()) return true;
+    faulted_ = !write_pose();
     return faulted_;
   }
-  bool faulted() const { return faulted_; }
 
  private:
   bool faulted_ = false;

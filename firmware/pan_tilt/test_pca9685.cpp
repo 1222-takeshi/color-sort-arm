@@ -1,5 +1,5 @@
 // Host-side tests for the PCA9685 driver core (firmware/pico/pca9685_driver.h)
-// using a fake I2C bus: failure propagation, timeout bound, fault latch.
+// using a fake I2C bus to check failure propagation and recovery order.
 #include <cstdio>
 #include <vector>
 
@@ -25,7 +25,7 @@ static_assert(pca9685::kWriteTimeoutUs > pca9685::writeTimeUs(5, 100000),
 
 struct FakeBus {
   int fail_after = -1;  // writes >= this index fail; -1 = never
-  int fail_ret = -2;    // PICO_ERROR_TIMEOUT
+  int fail_ret = -2;    // Negative SDK error (NAK or timeout, depending on version).
   int writes = 0;
   uint32_t delays_us = 0;
   std::vector<std::vector<uint8_t>> log;
@@ -44,7 +44,9 @@ void testSuccess() {
   FakeBus bus;
   pca9685::Driver<FakeBus> pwm(bus);
   CHECK(pwm.init());
-  CHECK(bus.writes == 5);
+  const std::vector<std::vector<uint8_t>> init_writes = {
+      {0x00, 0x10}, {0xFE, 121}, {0x00, 0x20}, {0x00, 0xA0}};
+  CHECK(bus.log == init_writes);
   CHECK(bus.delays_us == 1000);
   CHECK(pwm.setOffCount(1, 307));
   // Channel 1 -> LED1_ON_L = 0x0A; off count 307 = 0x133.
@@ -60,7 +62,7 @@ void testBadChannelNotWritten() {
 }
 
 void testWriteFailureSurfaces() {
-  for (int ret : {-1, -2, 0}) {  // NAK, timeout, short write
+  for (int ret : {-1, -2, 0, 1}) {  // SDK errors and short data-NAK counts
     FakeBus bus;
     bus.fail_after = 0;
     bus.fail_ret = ret;
@@ -72,7 +74,7 @@ void testWriteFailureSurfaces() {
 }
 
 void testInitFailsMidSequence() {
-  for (int n = 0; n < 5; ++n) {
+  for (int n = 0; n < 4; ++n) {
     FakeBus bus;
     bus.fail_after = n;
     pca9685::Driver<FakeBus> pwm(bus);
@@ -82,26 +84,41 @@ void testInitFailsMidSequence() {
 }
 
 void testFaultLatch() {
+  FakeBus bus;
+  pca9685::Driver<FakeBus> pwm(bus);
   pca9685::FaultLatch fault;
-  int reinits = 0;
-  bool reinit_ok = true;
-  auto reinit = [&] {
-    ++reinits;
-    return reinit_ok;
+  auto update = [&] {
+    return fault.update([&] { return pwm.init(); }, [&] {
+      const bool pan_ok = pwm.setOffCount(0, 300);
+      const bool tilt_ok = pwm.setOffCount(1, 307);
+      return pan_ok && tilt_ok;
+    });
   };
-  CHECK(!fault.update(true, reinit));  // healthy: no re-init
-  CHECK(reinits == 0);
-  CHECK(fault.update(false, reinit));  // failure latches
-  CHECK(fault.update(false, reinit));  // stays latched, no re-init attempt
-  CHECK(reinits == 0);
-  reinit_ok = false;
-  CHECK(fault.update(true, reinit));  // writes ok but init fails: still faulted
-  CHECK(reinits == 1);
-  reinit_ok = true;
-  CHECK(!fault.update(true, reinit));  // recovers once init succeeds
-  CHECK(reinits == 2);
-  CHECK(!fault.update(true, reinit));
-  CHECK(reinits == 2);
+  CHECK(!update());
+  CHECK(bus.writes == 2);  // Healthy cycles only write the pose.
+
+  bus.fail_after = bus.writes;
+  CHECK(update());
+  CHECK(bus.writes == 4);  // Both axes are attempted.
+
+  bus.fail_after = bus.writes + 2;  // Reinit fails at the wake write.
+  CHECK(update());
+  CHECK(bus.writes == 7);  // No pose writes after failed reinit.
+
+  bus.fail_after = bus.writes + 5;  // Reinit and pan succeed, tilt fails.
+  CHECK(update());
+  CHECK(bus.writes == 13);
+
+  bus.fail_after = -1;
+  bus.log.clear();
+  CHECK(!update());
+  const std::vector<std::vector<uint8_t>> recovered_writes = {
+      {0x00, 0x10}, {0xFE, 121}, {0x00, 0x20}, {0x00, 0xA0},
+      {0x06, 0x00, 0x00, 0x2C, 0x01}, {0x0A, 0x00, 0x00, 0x33, 0x01}};
+  CHECK(bus.log == recovered_writes);
+
+  CHECK(!update());
+  CHECK(bus.writes == 21);
 }
 }  // namespace
 

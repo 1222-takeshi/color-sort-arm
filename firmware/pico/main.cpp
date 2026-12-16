@@ -33,11 +33,11 @@ struct PoseState {
   bool sweeping = false;
 };
 
-// Each failing write costs at most pca9685::kWriteTimeoutUs; both axes are
-// written per cycle, so a dead bus stalls a cycle by at most 2x that. The
-// bound must stay well inside the 20 ms servo period.
-static_assert(2 * pca9685::kWriteTimeoutUs <= kStepMs * 1000 / 4,
-              "I2C timeouts must not eat the servo update period");
+constexpr uint32_t kPoseWriteBudgetUs = 2 * pca9685::kWriteTimeoutUs;
+static_assert(kPoseWriteBudgetUs <= kStepMs * 1000 / 4,
+              "pose writes must fit within a quarter of the update interval");
+static_assert(pca9685::kInitBudgetUs + kPoseWriteBudgetUs < kStepMs * 1000,
+              "recovery must fit within the update interval");
 
 // Returns false if the write failed (NAK or timeout).
 bool setAxis(Pca9685& pwm, int channel, double angle_deg,
@@ -132,15 +132,15 @@ int main() {
       }
     }
     if (pose.sweeping) pose.pan = sweeper.update(kStepMs / 1000.0);
-    // Re-assert both axes every cycle, so a transient I2C error on one
-    // write cannot leave a servo uncommanded until reboot. Both writes are
-    // always attempted (each is time-bounded); a failure latches the LED
-    // and the chip is re-initialised once writes succeed again.
-    const bool pan_ok = setAxis(pwm, pantilt::kPanChannel, pose.pan,
-                                pantilt::kPanConfig);
-    const bool tilt_ok = setAxis(pwm, pantilt::kTiltChannel, pose.tilt,
-                                 pantilt::kTiltConfig);
-    gpio_put(led, fault.update(pan_ok && tilt_ok, [&] { return pwm.init(); }));
+    const bool faulted = fault.update([&] { return pwm.init(); }, [&] {
+      // Try both axes even when the first write fails.
+      const bool pan_ok = setAxis(pwm, pantilt::kPanChannel, pose.pan,
+                                  pantilt::kPanConfig);
+      const bool tilt_ok = setAxis(pwm, pantilt::kTiltChannel, pose.tilt,
+                                   pantilt::kTiltConfig);
+      return pan_ok && tilt_ok;
+    });
+    gpio_put(led, faulted);
     sleep_ms(kStepMs);
   }
 }

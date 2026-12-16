@@ -4,25 +4,29 @@
 // set one channel's pulse by its off-count. The logic lives in
 // pca9685_driver.h (host-tested); this file binds it to the Pico SDK.
 //
-// Every write uses i2c_write_timeout_us(), so a stuck or absent bus makes
-// the call fail after pca9685::kWriteTimeoutUs instead of hanging the
-// firmware inside i2c_write_blocking().
+// Each write uses i2c_write_timeout_us() with a transaction deadline.
 #include <cstddef>
 #include <cstdint>
 
 #include "hardware/i2c.h"
 #include "pca9685_driver.h"
+#include "pico/error.h"
 #include "pico/stdlib.h"
 
 class PicoI2cBus {
  public:
   explicit PicoI2cBus(i2c_inst_t* i2c) : i2c_(i2c) {}
 
-  // Returns bytes written; negative on NAK (PICO_ERROR_GENERIC) or timeout
-  // (PICO_ERROR_TIMEOUT).
+  // The SDK returns a short count on a data NAK and a negative error on
+  // an address NAK or timeout.
   int write(uint8_t address, const uint8_t* data, int len) {
-    return i2c_write_timeout_us(i2c_, address, data, static_cast<size_t>(len),
-                                false, pca9685::kWriteTimeoutUs);
+    const int written = i2c_write_timeout_us(
+        i2c_, address, data, static_cast<std::size_t>(len), false,
+        pca9685::kWriteTimeoutUs);
+    // A timeout can leave a transfer pending. Reset the controller before
+    // the next write so it starts with an empty FIFO and clean status.
+    if (written == PICO_ERROR_TIMEOUT) i2c_init(i2c_, pca9685::kI2cBaudHz);
+    return written;
   }
   void delayUs(uint32_t us) { busy_wait_us(us); }
 
