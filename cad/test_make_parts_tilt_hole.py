@@ -14,10 +14,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 class FakeWP:
-    cuts = []
-
-    def __init__(self, lo=None, hi=None, circle=None):
+    def __init__(self, lo=None, hi=None, circle=None, cutters=()):
         self.lo, self.hi, self.r = lo, hi, circle
+        self.cutters = cutters
 
     def box(self, x, y, z):
         return FakeWP([-x / 2, -y / 2, -z / 2], [x / 2, y / 2, z / 2])
@@ -45,8 +44,7 @@ class FakeWP:
         return self
 
     def cut(self, other):
-        FakeWP.cuts.append((self, other))
-        return self
+        return FakeWP(self.lo, self.hi, self.r, self.cutters + (other,))
 
 
 class Workplane:
@@ -61,20 +59,19 @@ class FakeCQ:
 
 class TiltHoleTest(unittest.TestCase):
     def test_tilt_axis_hole_cuts_through_arm(self):
-        FakeWP.cuts = []
         with mock.patch.dict(sys.modules, {"cadquery": FakeCQ}), \
                 mock.patch("os.makedirs"):
             sys.path.insert(0, HERE)
             try:
                 sys.modules.pop("make_parts", None)
                 import make_parts
-                make_parts.cam_tilt_arm()
+                arm = make_parts.cam_tilt_arm()
             finally:
                 sys.path.remove(HERE)
                 sys.modules.pop("make_parts", None)
-        tilt = [(t, c) for t, c in FakeWP.cuts if c.r == 2.2]
+        tilt = [cutter for cutter in arm.cutters if cutter.r == 2.2]
         self.assertEqual(len(tilt), 1)
-        arm, cutter = tilt[0]
+        cutter = tilt[0]
         # Through the full arm thickness along Y (arm spans y = -7..7)...
         self.assertLessEqual(cutter.lo[1], arm.lo[1])
         self.assertGreaterEqual(cutter.hi[1], arm.hi[1])
