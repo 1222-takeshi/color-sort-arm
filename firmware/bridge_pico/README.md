@@ -21,10 +21,13 @@ the adapter documentation at first wiring (issue #5 acceptance).
 
 ## Behavior notes
 
-- LED heartbeat: 1 s blink. If a ring buffer overflows (byte dropped),
-  the LED switches to a fast blink until the next second boundary and
-  the drop counter resets; sustained overflow means the host is not
-  draining fast enough.
+- LED heartbeat: the LED toggles every 1 s (2 s full cycle). Drops are
+  checked only at each toggle. If a ring buffer overflowed (byte dropped)
+  since the last toggle, the drop counter resets and the next toggle
+  comes after 100 ms instead of 1 s. A single drop therefore shows as
+  one short 100 ms phase; continuing drops keep the toggle interval at
+  100 ms (about 5 Hz blink). Sustained fast blinking means the host is
+  not draining fast enough.
 - The bridge enables USB CDC stdio and disables UART stdio. The SDK
   defaults to UART0 on the Pico, where the servo bus is wired. The
   `bridge_pico_stdio_config` host test checks both settings.
