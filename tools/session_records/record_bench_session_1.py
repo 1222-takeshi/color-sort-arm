@@ -360,10 +360,10 @@ def _run_prompts(prompter, record, *, resume, today_str):
         skip_token="-",
     )
     section_prompted |= prompter.ask_field(
-        session, "host_software_git_hash", "ホスト側ソフトウェアの Git ハッシュ (任意)", _parse_string
+        session, "host_software_git_hash", "ホスト側ソフトウェアの Git ハッシュ (任意)", _parse_string, empty_value=""
     )
     section_prompted |= prompter.ask_field(
-        session, "bridge_firmware_git_hash", "ブリッジファームウェアの Git ハッシュ (任意)", _parse_string
+        session, "bridge_firmware_git_hash", "ブリッジファームウェアの Git ハッシュ (任意)", _parse_string, empty_value=""
     )
     if section_prompted and session["notes"] == "":
         prompter.ask_field(
@@ -740,7 +740,7 @@ def _run_prompts(prompter, record, *, resume, today_str):
             lambda raw: _parse_number(raw, min_value=0),
         )
         step3_prompted |= prompter.ask_field(
-            step_3, "stdout_file", "標準出力ログのファイル名/相対パス (任意)", _parse_string
+            step_3, "stdout_file", "標準出力ログのファイル名/相対パス (任意)", _parse_string, empty_value=""
         )
         if step3_prompted and not step_3["arrival_timeouts"]:
             prompter.ask_field(
@@ -794,13 +794,14 @@ def _run_prompts(prompter, record, *, resume, today_str):
     if att_needs or notes_needs:
         prompter.say("\n[8/8] 添付ファイル・全体メモ")
     prompter.ask_field(
-        attachments, "phase_a_photo_file", "Phase A 記録表の写真ファイル名/相対パス (任意)", _parse_string
+        attachments, "phase_a_photo_file", "Phase A 記録表の写真ファイル名/相対パス (任意)", _parse_string, empty_value=""
     )
     prompter.ask_field(
         attachments,
         "chain_layout_photo_file",
         "ラベル済みチェーン配置の写真ファイル名/相対パス (任意)",
         _parse_string,
+        empty_value="",
     )
     if record["notes"] == "" and (not resume or prompter.any_prompted):
         prompter.ask_field(

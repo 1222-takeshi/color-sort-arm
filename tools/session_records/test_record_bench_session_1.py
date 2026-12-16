@@ -277,6 +277,33 @@ class RecordBenchSessionTest(unittest.TestCase):
             self.assertEqual(again.returncode, 0, again.stderr + again.stdout)
             self.assertIn("**Overall: PASS**", again.stdout)
 
+    def test_enter_on_optional_strings_records_empty_and_resume_does_not_reprompt(self):
+        answers = _full_pass_answers(source="bench_psu", run_step_3=True)
+        answers[1] = answers[2] = ""
+        answers[answers.index("step3.log")] = ""
+        answers[answers.index("phase_a.jpg")] = answers[answers.index("chain.jpg")] = ""
+        with tempfile.TemporaryDirectory() as tmp:
+            record_path = Path(tmp) / "optional.json"
+            result = self.run_cli([str(record_path)], "\n".join(answers) + "\n")
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertIn("Git ハッシュ (任意)", result.stdout)
+            data = json.loads(record_path.read_text(encoding="utf-8"))
+            self.assertEqual(data["session"]["host_software_git_hash"], "")
+            self.assertEqual(data["session"]["bridge_firmware_git_hash"], "")
+            self.assertEqual(data["step_3"]["stdout_file"], "")
+            self.assertEqual(data["attachments"], {"phase_a_photo_file": "", "chain_layout_photo_file": ""})
+            before = record_path.read_bytes()
+
+            resumed = self.run_cli(["--resume", str(record_path)], "")
+            self.assertEqual(resumed.returncode, 0, resumed.stderr + resumed.stdout)
+            self.assertNotIn("(任意)", resumed.stdout)
+            self.assertNotIn("[1/8]", resumed.stdout)
+            self.assertNotIn("[8/8]", resumed.stdout)
+            self.assertEqual(record_path.read_bytes(), before)
+            graded = self.run_grader(record_path)
+            self.assertEqual(graded.returncode, 0, graded.stderr)
+            self.assertIn("**Overall: PASS**", graded.stdout)
+
     def test_invalid_inputs_are_rejected_and_reprompted(self):
         answers = _full_pass_answers()
         # Inject invalid inputs before valid ones at several field types:

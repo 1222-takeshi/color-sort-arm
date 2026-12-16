@@ -87,6 +87,25 @@ class CalibrationRecorderTest(unittest.TestCase):
         self.assertEqual((rejected.returncode, rejected.stdout), (2, ""))
         self.assertIn("5 complete markers", rejected.stderr)
 
+    def test_enter_on_optional_strings_records_empty_and_resume_does_not_reprompt(self):
+        lines = answers()
+        lines[1] = lines[2] = ""
+        lines[lines.index("def456")] = ""
+        code, out, err = self.run_session(lines)
+        self.assertEqual(code, 0, err + out)
+        self.assertIn("作業者 (任意)", out)
+        saved = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(saved["session"]["operator"], "")
+        self.assertEqual(saved["session"]["host_software_git_hash"], "")
+        self.assertEqual(saved["arm_params_update_commit"], "")
+        before = self.path.read_bytes()
+        code, out, err = self.run_session(resume=True)
+        self.assertEqual(code, 0, err + out)
+        self.assertNotIn("(任意)", out)
+        self.assertNotIn("セッション情報", out)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertIn("**Overall: PASS**", out)
+
     def test_resume_shows_joint_heading_before_first_pending_prompt(self):
         record = passing_record()
         record["session"].update(date="2026-12-14", operator="作業者", host_software_git_hash="abc")

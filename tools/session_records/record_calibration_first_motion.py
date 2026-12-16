@@ -98,7 +98,7 @@ def _parse_steps(raw):
     return value
 
 
-def _group(prompter, container, fields, *, heading=None):
+def _group(prompter, container, fields, *, heading=None, optional=()):
     prompted = False
     for key, label, parser in fields:
         if container.get(key) is not None:
@@ -106,7 +106,8 @@ def _group(prompter, container, fields, *, heading=None):
         if heading and not prompted:
             prompter.say(f"\n{heading}")
         prompted = prompter.ask_field(container, key, label, parser,
-                                      hint="[y/n]" if parser is common._parse_bool else "")
+                                      hint="[y/n]" if parser is common._parse_bool else "",
+                                      empty_value="" if key in optional else None)
     return prompted
 
 
@@ -214,7 +215,8 @@ def _run_prompts(prompter, record, today):
         prompter.ask_field(session, "date", "実施日 (YYYY-MM-DD)", common._parse_date,
                            hint=f"[Enter={today}, -=スキップ]", empty_value=today, skip_token="-")
         _group(prompter, session, (("operator", "作業者 (任意)", string),
-                                  ("host_software_git_hash", "ホスト側ソフトウェアの Git ハッシュ (任意)", string)))
+                                  ("host_software_git_hash", "ホスト側ソフトウェアの Git ハッシュ (任意)", string)),
+               optional=("operator", "host_software_git_hash"))
         _notes(prompter, session, "セッション情報のメモ (任意)")
 
     _group(prompter, record["prerequisites"], (
@@ -273,7 +275,7 @@ def _run_prompts(prompter, record, today):
     _group(prompter, record, (
         ("arm_params_update_commit", "ArmParams を更新した Git ハッシュ (任意)", string),
         ("attachments", "添付ファイルの相対パス [コンマ区切り / none=なし]", _parse_attachments),
-    ))
+    ), optional=("arm_params_update_commit",))
     if prompter.any_prompted:
         _notes(prompter, record, "全体メモ (任意)")
 
