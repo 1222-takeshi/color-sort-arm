@@ -178,7 +178,7 @@ def cam_pan_base():
 def cam_tilt_arm():
     p = box(8, 14, 56, 0, 0, 28)
     p = p.cut(cq.Workplane("XY").circle(2.6).extrude(60).translate((0, 0, -2)))       # 下端: パン軸
-    tilt = cq.Workplane("XY").circle(2.2).extrude(20).rotate((0, 0, 0), (1, 0, 0), 90)
+    tilt = cq.Workplane("XY").circle(2.2).extrude(20).rotate((0, 0, 0), (1, 0, 0), -90)
     p = p.cut(tilt.translate((0, -10, 50)))                                            # 上端: チルト軸穴 (Y方向)
     return p
 
