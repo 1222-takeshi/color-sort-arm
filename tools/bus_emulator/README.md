@@ -41,7 +41,8 @@ python3 tools/bus_emulator/pty_check.py --bin /tmp/color-sort-build/color_sort
 ```
 
 OpenCV is optional for this synthetic run. Arguments following `--`
-are passed through to `color_sort`. On Linux, opening a PTY master
+are passed through to `color_sort`, except `--port`, which the checker
+sets and rejects before launching anything. On Linux, opening a PTY master
 pathname allocates a fresh pair. The checker therefore gives
 `color_sort` the slave path of a second raw PTY and relays bytes between
 the two open masters. The emulator opens the first PTY's slave.
