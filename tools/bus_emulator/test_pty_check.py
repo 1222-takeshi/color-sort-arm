@@ -15,7 +15,8 @@ class PortOverrideTest(unittest.TestCase):
         with mock.patch.object(sys, "argv", argv), \
                 mock.patch.object(pty_check.pty, "openpty") as openpty, \
                 mock.patch.object(pty_check.subprocess, "Popen") as popen, \
-                mock.patch.object(pty_check, "run") as run, \
+                mock.patch.object(pty_check, "run", return_value=(0, "", "", [], None)) as run, \
+                contextlib.redirect_stdout(io.StringIO()), \
                 contextlib.redirect_stderr(io.StringIO()) as stderr:
             try:
                 code = pty_check.main()
@@ -24,15 +25,17 @@ class PortOverrideTest(unittest.TestCase):
         return code, stderr.getvalue(), openpty, popen, run
 
     def test_port_override_is_rejected_before_any_launch(self):
-        for passthrough in (["--port", "/dev/ttyUSB0"], ["--port=/dev/ttyUSB0"],
-                            ["--cycles", "1", "--port", "/dev/ttyUSB0"]):
-            with self.subTest(passthrough=passthrough):
-                code, stderr, openpty, popen, run = self.run_main(*passthrough)
-                self.assertEqual(code, 2)
-                self.assertIn("--port", stderr)
-                run.assert_not_called()
-                openpty.assert_not_called()
-                popen.assert_not_called()
+        for option in ("--p", "--po", "--por", "--port"):
+            for passthrough in ([option], [option, "/dev/ttyUSB0"],
+                                [f"{option}=/dev/ttyUSB0"], [f"{option}="],
+                                ["--cycles", "1", option, "/dev/ttyUSB0"]):
+                with self.subTest(passthrough=passthrough):
+                    code, stderr, openpty, popen, run = self.run_main(*passthrough)
+                    self.assertEqual(code, 2)
+                    self.assertIn("--port is set by the checker", stderr)
+                    run.assert_not_called()
+                    openpty.assert_not_called()
+                    popen.assert_not_called()
 
     def test_other_passthrough_still_reaches_run(self):
         with mock.patch.object(pty_check, "run",

@@ -164,6 +164,9 @@ endif()
 
 if(ENABLE_BUS_HARNESSES)
   set(bus_harness_dir "${CMAKE_CURRENT_SOURCE_DIR}/../tools/bus_emulator")
+  add_test(NAME bus_pty_check_arguments
+           COMMAND Python3::Interpreter -I -B "${bus_harness_dir}/test_pty_check.py")
+  set_tests_properties(bus_pty_check_arguments PROPERTIES LABELS bus_harness)
   add_test(NAME bus_pty_check
            COMMAND Python3::Interpreter "${bus_harness_dir}/pty_check.py"
                    --bin $<TARGET_FILE:color_sort>)

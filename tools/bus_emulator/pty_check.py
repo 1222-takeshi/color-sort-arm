@@ -170,7 +170,8 @@ def main():
     else:
         options, extra = arguments, []
     args = parser.parse_args(options)
-    if any(arg == "--port" or arg.startswith("--port=") for arg in extra):
+    port_options = {"--p", "--po", "--por", "--port"}
+    if any(arg.partition("=")[0] in port_options for arg in extra):
         parser.error("--port is set by the checker and cannot be passed through")
     try:
         returncode, stdout, stderr, events, problem = run(str(Path(args.bin).resolve()), extra)
