@@ -17,9 +17,13 @@ grading are separate steps: tune first if needed, freeze, then grade.
 - Endpoints: `GET /capture` (one JPEG frame) and `GET /status` (JSON:
   framesize, rssi, uptime_ms) are graded below. `GET /stream` exists for
   debugging and is not graded; the host application uses `/capture`.
-  `/capture` answers 503 when the camera did not initialize; if `/status`
-  does not answer or answers an error at bring-up, treat it the same way
-  (Section A suspect order).
+  `/capture` answers 503 (`camera not initialized`) when the camera did
+  not initialize, but `/status` still answers 200 with `framesize` VGA
+  in that case, so a good `/status` does not prove the camera works.
+  Check `/capture` and the serial log (`Camera init failed: 0x...`,
+  repeated `Camera not initialized` every 10 s); the firmware does not
+  retry, so reset after fixing. If `/status` does not answer at all,
+  Wi-Fi is the suspect (Section A suspect order).
 - The expected framesize is VGA, as configured in the firmware. Detection
   and calibration below assume it; a different framesize invalidates
   both and must be recorded.
