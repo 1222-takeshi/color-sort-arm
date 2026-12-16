@@ -58,10 +58,11 @@ assembly phase A: **confirm the adapter's UART side is 3.3 V logic**
 (silkscreen / manual) before connecting GP1 - if the adapter is a
 5 V UART model, do not wire it directly to the Pico; resolve this
 first. Some adapters also have a USB/UART mode jumper; set it to
-UART. The bridge Pico normally schedules LED toggles 1 s apart. If
-either ring buffer drops a byte, the phase after the next toggle is
-scheduled for 100 ms. Fast blinking continues only while at least one
-byte drops in each short phase. See the
+UART. The bridge Pico normally schedules LED toggles 1 s apart. At each
+toggle, a UART receive error seen since the previous toggle schedules a
+50 ms phase. A ring-buffer drop alone schedules a 100 ms phase. Repeated
+faults in each short phase sustain fast blinking. UART errors can point
+to baud rate, wiring, noise, or slow UART draining. See the
 [bridge firmware notes](../firmware/bridge_pico/README.md#behavior-notes) for timing details.
 
 ## Pan-tilt mount (Pico + PCA9685)

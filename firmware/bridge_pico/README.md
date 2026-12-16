@@ -22,14 +22,24 @@ the adapter documentation at first wiring (issue #5 acceptance).
 ## Behavior notes
 
 - The heartbeat LED first toggles after the initial forwarding pass.
-  At each toggle, the firmware checks the counter for drops from either
-  ring buffer since the previous toggle (or since startup for the first
-  one). If the counter is nonzero, the firmware clears it and adds 100 ms
-  to the previous deadline. Otherwise it adds 1 s. The scheduled full
-  cycle is 2 s without drops. An isolated drop schedules one 100 ms on or
-  off phase after the next toggle. A drop in every short phase sustains a
-  200 ms scheduled cycle (5 Hz). The firmware checks the deadline after
-  forwarding, so a slow pass can delay a toggle.
+  At each toggle, the firmware uses faults seen since the previous toggle
+  (or since startup for the first one) to advance the previous deadline.
+  The scheduled interval is 50 ms for a UART RX error, 100 ms for a drop
+  from either ring buffer alone, and 1 s when neither occurred. An isolated
+  fault schedules one short phase. Repeated UART errors in every phase
+  sustain a scheduled 100 ms cycle (10 Hz), repeated ring drops alone give
+  a 200 ms cycle (5 Hz), and the idle cycle is 2 s. The firmware checks the
+  deadline after forwarding. A slow pass can delay a toggle and shorten
+  the following visible phase as the schedule catches up.
+- UART RX hardware errors are counted from the PL011 data register
+  flags (framing, parity, break, overrun; parity cannot occur with the
+  8N1 format but is counted for completeness). Each set flag increments
+  its own total. The UART copies an overrun flag into the FIFO with the
+  next character it can enqueue. One flag can cover several lost bytes,
+  and reporting waits for that next character if traffic stops. Bytes
+  with flags follow the usual forwarding path. Per-kind lifetime totals
+  live in RAM (`g_faults`, readable with a debugger), and USB CDC carries
+  the raw servo stream.
 - The bridge enables USB CDC stdio and disables UART stdio. The SDK
   defaults to UART0 on the Pico, where the servo bus is wired. The
   `bridge_pico_stdio_config` host test checks both settings.
