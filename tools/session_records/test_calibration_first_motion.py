@@ -8,7 +8,7 @@ MOTION_ORDER = [5, 6, 4, 3, 2, 1]
 
 
 def blank(fields, **defaults):
-    return dict.fromkeys(fields.split()) | defaults
+    return {**dict.fromkeys(fields.split()), **defaults}
 
 
 def keys(value):

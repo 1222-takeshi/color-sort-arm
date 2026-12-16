@@ -26,8 +26,8 @@ brightness shift. Its metrics are report-only.
 
 Build with CMake and OpenCV development libraries. CMake must report
 `OpenCV found: building vision module` for the binary to support `--image`.
-The generator requires Python 3, NumPy, and Pillow. The runner uses the Python
-standard library.
+Both scripts require Python 3.8 or newer. The generator also requires NumPy
+and Pillow.
 
 ```sh
 cmake -S software -B build

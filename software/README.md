@@ -34,17 +34,17 @@ CTest also runs the firmware host suites without a Pico SDK or hardware.
 `bridge_tests` covers the bridge ring buffer, `pan_tilt_tests` covers pan-tilt
 control, and `command_parser_tests` covers pan-tilt serial commands.
 
-When CMake finds a Python 3 interpreter, CTest also runs
-`session_record_tests`, covering session-record templates, graders, and
-calibration conversion without network or hardware access. Python 3 is
-optional. From `software/`, run the suite on its own with:
+Python is optional for the default build. When CMake finds Python 3.8 or
+newer, CTest also runs `session_record_tests`, covering session-record
+templates, graders, and calibration conversion without network or hardware
+access. Run the suite on its own from `software/`.
 
 ```sh
 (cd build && ctest -V -R '^session_record_tests$')
 ```
 
-With Python 3, `aim_harness_tests` also runs the
-[geometric aiming harness](../tools/aim_harness/README.md) against `aim_demo`:
+With Python 3.8 or newer, `aim_harness_tests` also runs the
+[geometric aiming harness](../tools/aim_harness/README.md) against `aim_demo`.
 
 ```sh
 (cd build && ctest -V -R '^aim_harness_tests$')
