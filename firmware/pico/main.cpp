@@ -11,6 +11,7 @@
 
 #include "hardware/i2c.h"
 #include "pca9685.h"
+#include "pca9685_driver.h"
 #include "pico/stdlib.h"
 
 #include "firmware/pan_tilt/command_parser.h"
@@ -32,11 +33,18 @@ struct PoseState {
   bool sweeping = false;
 };
 
-void setAxis(Pca9685& pwm, int channel, double angle_deg,
+constexpr uint32_t kPoseWriteBudgetUs = 2 * pca9685::kWriteTimeoutUs;
+static_assert(kPoseWriteBudgetUs <= kStepMs * 1000 / 4,
+              "pose writes must fit within a quarter of the update interval");
+static_assert(pca9685::kInitBudgetUs + kPoseWriteBudgetUs < kStepMs * 1000,
+              "recovery must fit within the update interval");
+
+// Returns false if the write failed (NAK or timeout).
+bool setAxis(Pca9685& pwm, int channel, double angle_deg,
              const pantilt::AxisConfig& axis) {
   const int pulse_us = pantilt::angleToPulseUs(angle_deg, axis);
-  pwm.setOffCount(static_cast<uint8_t>(channel),
-                  pantilt::pulseUsToCounts(pulse_us));
+  return pwm.setOffCount(static_cast<uint8_t>(channel),
+                         pantilt::pulseUsToCounts(pulse_us));
 }
 
 // A command that sets pan (POSE, PAN, HOME) also ends a sweep; TILT does
@@ -81,7 +89,7 @@ void applyCommand(const pantilt::Command& command, PoseState& pose,
 
 int main() {
   stdio_init_all();
-  i2c_init(i2c0, 400 * 1000);
+  i2c_init(i2c0, pca9685::kI2cBaudHz);
   gpio_set_function(4, GPIO_FUNC_I2C);
   gpio_set_function(5, GPIO_FUNC_I2C);
   gpio_pull_up(4);
@@ -91,17 +99,25 @@ int main() {
   if (!pwm.init()) {
     // No PCA9685 answering: blink the LED so the failure is visible
     // without a serial console, and keep retrying once per second.
-    const uint led = PICO_DEFAULT_LED_PIN;
-    gpio_init(led);
-    gpio_set_dir(led, GPIO_OUT);
+    const uint boot_led = PICO_DEFAULT_LED_PIN;
+    gpio_init(boot_led);
+    gpio_set_dir(boot_led, GPIO_OUT);
     while (true) {
-      gpio_put(led, 1);
+      gpio_put(boot_led, 1);
       sleep_ms(200);
-      gpio_put(led, 0);
+      gpio_put(boot_led, 0);
       sleep_ms(800);
       if (pwm.init()) break;
     }
   }
+
+  // After a successful init the LED doubles as the runtime I2C fault
+  // indicator: solid on while pose writes are failing, off when healthy.
+  const uint led = PICO_DEFAULT_LED_PIN;
+  gpio_init(led);
+  gpio_set_dir(led, GPIO_OUT);
+  gpio_put(led, 0);
+  pca9685::FaultLatch fault;
 
   pantilt::CommandParser parser;
   PoseState pose;
@@ -116,10 +132,15 @@ int main() {
       }
     }
     if (pose.sweeping) pose.pan = sweeper.update(kStepMs / 1000.0);
-    // Re-assert both axes every cycle, so a transient I2C error on one
-    // write cannot leave a servo uncommanded until reboot.
-    setAxis(pwm, pantilt::kPanChannel, pose.pan, pantilt::kPanConfig);
-    setAxis(pwm, pantilt::kTiltChannel, pose.tilt, pantilt::kTiltConfig);
+    const bool faulted = fault.update([&] { return pwm.init(); }, [&] {
+      // Try both axes even when the first write fails.
+      const bool pan_ok = setAxis(pwm, pantilt::kPanChannel, pose.pan,
+                                  pantilt::kPanConfig);
+      const bool tilt_ok = setAxis(pwm, pantilt::kTiltChannel, pose.tilt,
+                                   pantilt::kTiltConfig);
+      return pan_ok && tilt_ok;
+    });
+    gpio_put(led, faulted);
     sleep_ms(kStepMs);
   }
 }

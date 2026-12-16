@@ -69,9 +69,17 @@ cp build/pan_tilt_pico.uf2 /Volumes/RPI-RP2/
 - Angles are clamped to the per-axis limits in `../pan_tilt/pan_tilt.h`
   (pan +/-85 deg, tilt -75..+35 deg) before any pulse is emitted, and
   pulses are clamped to 600..2400 us.
-- If the PCA9685 does not answer on I2C, the onboard LED blinks and init
-  is retried once per second; no pulses are emitted and no commands are
-  processed in that state.
+- If PCA9685 initialization fails at boot, the onboard LED blinks and
+  initialization is retried about once per second. The firmware starts
+  processing commands and writing poses once initialization succeeds.
+- Each `i2c_write_timeout_us()` call uses a 2 ms transaction timeout.
+  The longest write takes about 140 µs on the wire at 400 kHz. A timeout
+  resets the Pico I2C controller before the next transfer. The two pose
+  writes have a combined timeout budget of 4 ms, and a recovery cycle
+  budgets up to 13 ms for initialization, oscillator startup and pose writes.
+- If either pose write fails at runtime, the onboard LED stays solid on.
+  Each recovery cycle reinitializes the PCA9685 before sending the pose.
+  The LED turns off once initialization and both pose writes succeed.
 - First power-up: run the servos unloaded (horns off), confirm the center
   at boot, then send `SWEEP ON` to confirm the sweep direction before
   attaching the camera holder.
