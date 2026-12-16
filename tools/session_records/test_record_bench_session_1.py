@@ -187,6 +187,23 @@ class RecordBenchSessionTest(unittest.TestCase):
             self.assertEqual(graded.returncode, 0, graded.stderr)
             self.assertIn("| Step 3 | REPORT ONLY |", graded.stdout)
 
+    def test_empty_joint_elements_reprompt_for_load_axes_and_timeouts(self):
+        answers = _full_pass_answers(run_step_3=True)
+        load_axes = answers.index("1-3")
+        invalid = [",", " , , ", ",base", "base,", "base,,elbow", "base, \t ,elbow"]
+        answers[load_axes:load_axes + 1] = [*invalid, "1-2 , ELBOW"]
+        timeouts = answers.index("step3.log") + 1
+        answers[timeouts:timeouts + 1] = ["2,,shoulder", "2 \t shoulder"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            record_path = Path(tmp) / "joints.json"
+            result = self.run_cli([str(record_path)], "\n".join(answers) + "\n")
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertEqual(result.stdout.count("無効な入力"), len(invalid) + 1)
+            data = json.loads(record_path.read_text(encoding="utf-8"))
+            self.assertEqual(data["power"]["load_axes"], ["base", "shoulder", "elbow"])
+            self.assertEqual(data["step_3"]["arrival_timeouts"], ["shoulder", "shoulder"])
+
     def test_never_overwrites_silently_and_force_replaces(self):
         with tempfile.TemporaryDirectory() as tmp:
             record_path = Path(tmp) / "existing.json"

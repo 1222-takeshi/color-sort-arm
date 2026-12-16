@@ -97,6 +97,19 @@ class CalibrationRecorderTest(unittest.TestCase):
         self.assertIn("**Overall: FAIL**", out)
         self.assertIn("未記録", out)
 
+    def test_unknown_horn_joints_reprompt_before_explicit_empty_list(self):
+        for empty in ("NoNe", "[]"):
+            with self.subTest(empty=empty):
+                scripted = answers()
+                scripted[scripted.index("n")] = "y"  # horns_fixed_at_center
+                joints = scripted.index("3")
+                scripted[joints:joints + 1] = [",", "3,", empty]
+                code, out, err = self.run_session(scripted, force=True)
+                self.assertEqual(code, 0, err + out)
+                self.assertEqual(out.count("ホーン取付位置が不明な関節"), 3)
+                saved = json.loads(self.path.read_text(encoding="utf-8"))
+                self.assertEqual(saved["assembly_verification"]["unknown_horn_joints"], [])
+
     def test_resume_preserves_named_rows_and_unknown_keys(self):
         record = passing_record()
         record["session"].update(date="2026-12-14", operator="作業者", host_software_git_hash="abc")
@@ -131,9 +144,10 @@ class CalibrationRecorderTest(unittest.TestCase):
 
     def test_stop_events_autosave_and_resume(self):
         scripted = answers()
-        scripted[scripted.index("none"):] = ["3 | 振動", "- | 異音 | 固定を確認", "q"]
+        scripted[scripted.index("none"):] = ["3, | 誤入力", "3 | 振動", "- | 異音 | 固定を確認", "q"]
         code, out, err = self.run_session(scripted)
         self.assertEqual(code, 3, err + out)
+        self.assertEqual(out.count("無効な入力"), 1)
         self.assertIn("保存されています", out)
         saved = json.loads(self.path.read_text(encoding="utf-8"))
         self.assertEqual(saved["first_motion"]["stop_events"], [

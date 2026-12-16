@@ -219,11 +219,11 @@ def _parse_joint_list(raw, *, allow_duplicates=False):
     token = raw.lower()
     if token in ("none", "[]"):
         return []
+    if any(not part.strip() for part in raw.split(",")):
+        raise ValueError("空の関節項目があります。関節一覧または none を入力してください。")
     joints = []
     seen = set()
-    for part in re.split(r"[\s,]+", raw):
-        if not part:
-            continue
+    for part in raw.replace(",", " ").split():
         if "-" in part and not part.startswith("-"):
             pieces = part.split("-")
             if len(pieces) != 2 or not (INT_RE.match(pieces[0]) and INT_RE.match(pieces[1])):
