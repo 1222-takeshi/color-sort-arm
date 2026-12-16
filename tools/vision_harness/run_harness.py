@@ -2,10 +2,12 @@
 """Grade a built color_sort binary against generated work-plane scenes."""
 
 import argparse
+from contextlib import ExitStack
 import json
 import math
 from pathlib import Path
 import re
+import stat
 import statistics
 import subprocess
 import sys
@@ -16,6 +18,7 @@ COUNT = re.compile(r"([0-9]+) object\(s\) detected")
 DETECTION = re.compile(
     rf"detected: (\S+) @ px\({NUMBER}, {NUMBER}\) -> mm\(({NUMBER}), ({NUMBER})\)"
 )
+VERDICT_LINE = "Clean verdict: {} (degraded set is report-only)"
 
 
 def parse_detections(stdout):
@@ -106,8 +109,48 @@ def summarize(report):
             f"detected ({metrics['detection_rate']:.1%}), "
             f"median {mm(metrics['median_error_mm'])}, p95 {mm(metrics['p95_error_mm'])}"
         )
-    lines.append(f"Clean verdict: {report['clean_verdict']} (degraded set is report-only)")
+    lines.append(VERDICT_LINE.format(report["clean_verdict"]))
     return "\n".join(lines) + "\n"
+
+
+def is_harness_output(path):
+    if not stat.S_ISREG(path.lstat().st_mode):
+        return False
+    content = path.read_text(encoding="utf-8")
+    if path.name == "report.json":
+        report = json.loads(content)
+        return (
+            isinstance(report, dict)
+            and {"clean", "degraded"} <= report.keys()
+            and report.get("clean_verdict") in ("PASS", "FAIL")
+        )
+    lines = content.splitlines()
+    return bool(lines) and lines[-1] in (VERDICT_LINE.format("PASS"), VERDICT_LINE.format("FAIL"))
+
+
+def clear_stale_reports(paths):
+    # A blocked path must not prevent cleanup of the other verdict file.
+    errors = []
+    for path in paths:
+        try:
+            if not is_harness_output(path):
+                raise ValueError("existing path is not a harness report")
+            path.unlink()
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError) as error:
+            errors.append(f"{path}: {error}")
+    if errors:
+        raise OSError(", ".join(errors))
+
+
+def write_reports(outputs):
+    with ExitStack() as cleanup:
+        for path, content in outputs:
+            with path.open("x", encoding="utf-8") as stream:
+                cleanup.callback(path.unlink, missing_ok=True)
+                stream.write(content)
+        cleanup.pop_all()
 
 
 def main():
@@ -117,6 +160,9 @@ def main():
     args = parser.parse_args()
 
     try:
+        report_path = args.scenes / "report.json"
+        summary_path = args.scenes / "summary.txt"
+        clear_stale_reports((report_path, summary_path))
         binary = args.binary.resolve()
         report = {name: evaluate_set(binary, args.scenes / name) for name in ("clean", "degraded")}
         clean = report["clean"]
@@ -127,8 +173,7 @@ def main():
         )
         report["clean_verdict"] = "PASS" if passed else "FAIL"
         summary = summarize(report)
-        (args.scenes / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-        (args.scenes / "summary.txt").write_text(summary, encoding="utf-8")
+        write_reports(((report_path, json.dumps(report, indent=2) + "\n"), (summary_path, summary)))
     except (OSError, ValueError) as error:
         print(f"Harness error: {error}", file=sys.stderr)
         return 2

@@ -4,6 +4,7 @@
 import argparse
 import json
 from pathlib import Path
+import sys
 
 import numpy as np
 from PIL import Image, ImageFilter
@@ -78,13 +79,21 @@ def main():
     x, y, w = homography @ np.stack((u.ravel(), v.ravel(), np.ones(u.size)))
     world_x = (x / w).reshape(u.shape)
     world_y = (y / w).reshape(v.shape)
+    try:
+        write_scenes(args.output, world_x, world_y, calibration)
+    except OSError as error:
+        print(f"gen_scenes.py: error: {error}", file=sys.stderr)
+        return 2
+
+
+def write_scenes(output, world_x, world_y, calibration):
     layout_rng = np.random.default_rng(50)
     noise_rng = np.random.default_rng(51)
     for number in range(1, 21):
         clean, truth = render(world_x, world_y, layout_rng)
         ground_truth = json.dumps(truth, indent=2) + "\n"
         for name, image in (("clean", clean), ("degraded", degrade(clean, noise_rng))):
-            scene = args.output / name / f"scene_{number:02d}"
+            scene = output / name / f"scene_{number:02d}"
             scene.mkdir(parents=True, exist_ok=True)
             image.save(scene / "scene.png")
             (scene / "calibration.txt").write_text(calibration, encoding="utf-8")
@@ -92,4 +101,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
