@@ -5,9 +5,9 @@
 // is added or changed.
 //
 // UART RX errors come from the PL011 data register (UARTDR) word: the
-// received byte is bits 7:0 and the per-character error flags are
-// bits 11:8. The Pico SDK's uart_getc() masks these away, so the
-// firmware reads the register once and passes the whole word here.
+// received byte is bits 7:0 and the FIFO error flags are bits 11:8.
+// The Pico SDK's uart_getc() masks these away, so the firmware reads
+// the register once and passes the whole word here.
 #pragma once
 
 #include <cstdint>
@@ -22,9 +22,8 @@ constexpr uint32_t kUartDrErrorMask = kUartDrFramingError |
                                       kUartDrParityError |
                                       kUartDrBreakError | kUartDrOverrunError;
 
-// LED toggle periods (ms). Faults of both kinds switch the LED to a fast
-// phase; UART errors are faster than ring-buffer drops so the cause is
-// distinguishable by eye.
+// Scheduled LED toggle intervals (ms). UART errors take priority over
+// ring-buffer drops.
 constexpr uint32_t kBlinkIdleMs = 1000;
 constexpr uint32_t kBlinkDropMs = 100;
 constexpr uint32_t kBlinkUartErrorMs = 50;
@@ -39,9 +38,9 @@ class FaultCounters {
 
   // Record the error flags of one UARTDR word. The byte itself is still
   // forwarded by the caller (the bridge is transparent; the host
-  // validates checksums). Counts are per received character; a break
-  // sets both the break and framing flags, and an overrun flag may cover
-  // several lost characters, so these are event counts, not byte counts.
+  // validates checksums). Each set flag increments its own total. An
+  // overrun flag arrives with the next enqueued byte and can cover
+  // several lost characters.
   void noteUartRx(uint32_t dr) {
     if ((dr & kUartDrErrorMask) == 0) return;
     if (dr & kUartDrFramingError) ++framing_;

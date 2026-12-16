@@ -70,7 +70,7 @@ void testEachUartErrorIsCountedSeparately() {
   f.noteUartRx(0x55 | bridge::kUartDrOverrunError);
   CHECK(f.framingErrors() == 1 && f.parityErrors() == 1);
   CHECK(f.breakErrors() == 1 && f.overrunErrors() == 1);
-  // A break also raises framing on real hardware; both are counted.
+  // Count both flags when they appear together in one FIFO entry.
   f.noteUartRx(bridge::kUartDrBreakError | bridge::kUartDrFramingError);
   CHECK(f.breakErrors() == 2 && f.framingErrors() == 2);
   CHECK(f.drops() == 0);  // UART errors are not ring drops
