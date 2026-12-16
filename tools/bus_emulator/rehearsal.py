@@ -18,6 +18,9 @@ from threading import Thread
 import time
 from urllib.parse import quote
 
+# Find the sibling pty_check even under python -I or PYTHONSAFEPATH,
+# which leave the script's own directory off sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pty_check import SERVO_IDS, evaluate, open_pty, read_log, stop_process
 
 
