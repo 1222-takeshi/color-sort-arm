@@ -91,13 +91,23 @@ class CalibrationRecorderTest(unittest.TestCase):
         lines = answers()
         lines[1] = lines[2] = ""
         lines[lines.index("def456")] = ""
-        code, out, err = self.run_session(lines)
-        self.assertEqual(code, 0, err + out)
+        code, out, err = self.run_session(lines[:3])
+        self.assertEqual(code, 3, err + out)
         self.assertIn("作業者 (任意)", out)
+        code, out, err = self.run_session(lines[3:-1], resume=True)
+        self.assertEqual(code, 3, err + out)
+        self.assertNotIn("作業者 (任意)", out)
+        self.assertIn("セッション情報のメモ", out)
+        code, out, err = self.run_session(lines[-1:], resume=True)
+        self.assertEqual(code, 0, err + out)
+        self.assertIn("全体メモ (任意)", out)
+        self.assertIn("| Session | REPORT ONLY | 1/4 fields recorded |", out)
+        self.assertIn("| ArmParams commit | REPORT ONLY | not recorded |", out)
         saved = json.loads(self.path.read_text(encoding="utf-8"))
         self.assertEqual(saved["session"]["operator"], "")
         self.assertEqual(saved["session"]["host_software_git_hash"], "")
         self.assertEqual(saved["arm_params_update_commit"], "")
+        self.assertEqual(saved["notes"], "完了")
         before = self.path.read_bytes()
         code, out, err = self.run_session(resume=True)
         self.assertEqual(code, 0, err + out)
@@ -105,6 +115,13 @@ class CalibrationRecorderTest(unittest.TestCase):
         self.assertNotIn("セッション情報", out)
         self.assertEqual(self.path.read_bytes(), before)
         self.assertIn("**Overall: PASS**", out)
+
+        exported = subprocess.run(
+            [sys.executable, Path(__file__).with_name("export_plane_calibration.py"), self.path],
+            capture_output=True, text=True, encoding="utf-8",
+        )
+        self.assertEqual(exported.returncode, 0, exported.stderr)
+        self.assertIn("pixel_points 4", exported.stdout)
 
     def test_resume_shows_joint_heading_before_first_pending_prompt(self):
         record = passing_record()

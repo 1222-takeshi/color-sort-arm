@@ -27,12 +27,12 @@ def raw_steps(value):
 
 def _report_metadata(record, session, rows):
     fields = ("date", "operator", "host_software_git_hash", "notes")
-    recorded = sum(session(key, str) is not None for key in fields)
+    recorded = sum(bool(session(key, str)) for key in fields)
     rows.append(("Session", "REPORT ONLY", f"{recorded}/{len(fields)} fields recorded"))
     read, _ = observations(record, "Record", rows)
     for label, key in (("ArmParams commit", "arm_params_update_commit"), ("Notes", "notes")):
         value = read(key, str)
-        rows.append((label, "REPORT ONLY", "recorded" if value is not None else "not recorded"))
+        rows.append((label, "REPORT ONLY", "recorded" if value else "not recorded"))
     files = read("attachments", lambda value: type(value) is list
                  and all(type(path) is str for path in value))
     details = "not recorded" if files is None else f"{len(files)} paths recorded"

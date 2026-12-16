@@ -344,11 +344,11 @@ class _SessionPrompter:
                 self.say(f"  無効な入力です: {error}")
 
 
-def _run_prompts(prompter, record, *, resume, today_str):
+def _run_prompts(prompter, record, *, today_str):
     # 1. Session metadata
     session = record["session"]
     section_prompted = False
-    if any(session[k] is None for k in ("date", "host_software_git_hash", "bridge_firmware_git_hash")):
+    if any(session[k] is None for k in ("date", "host_software_git_hash", "bridge_firmware_git_hash", "notes")):
         prompter.say("\n[1/8] セッション情報")
     section_prompted |= prompter.ask_field(
         session,
@@ -365,9 +365,10 @@ def _run_prompts(prompter, record, *, resume, today_str):
     section_prompted |= prompter.ask_field(
         session, "bridge_firmware_git_hash", "ブリッジファームウェアの Git ハッシュ (任意)", _parse_string, empty_value=""
     )
-    if section_prompted and session["notes"] == "":
+    if session["notes"] is None or (section_prompted and session["notes"] == ""):
         prompter.ask_field(
-            session, "notes", "セッション情報のメモ (任意)", _parse_string, is_note=True, only_if_none=False
+            session, "notes", "セッション情報のメモ (任意)", _parse_string,
+            empty_value="", is_note=True, only_if_none=False,
         )
 
     # 2. Prerequisites
@@ -712,10 +713,11 @@ def _run_prompts(prompter, record, *, resume, today_str):
 
     # 6. Step 3 (optional, report-only)
     step_3 = record["step_3"]
-    step3_prompted = False
     step3_needs = step_3["run"] is None or (
         step_3["run"] is True
-        and any(step_3[k] is None for k in ("exit_code", "wall_time_s", "stdout_file"))
+        and any(step_3[k] is None for k in (
+            "exit_code", "wall_time_s", "stdout_file", "arrival_timeouts", "settling_notes",
+        ))
     )
     if step3_needs:
         prompter.say("\n[6/8] Step 3: 実機バスでの初回動作 (任意・レポート専用)")
@@ -726,40 +728,42 @@ def _run_prompts(prompter, record, *, resume, today_str):
         _parse_bool,
         hint="[y/n]",
     ):
-        step3_prompted = True
         if step_3["run"] is False:
             prompter.say("  ※ Step 3 は未実行のため、詳細項目は既定値のままにします。")
     if step_3["run"] is True:
-        step3_prompted |= prompter.ask_field(
+        prompter.ask_field(
             step_3, "exit_code", "コマンドの終了コード (整数)", _parse_int
         )
-        step3_prompted |= prompter.ask_field(
+        prompter.ask_field(
             step_3,
             "wall_time_s",
             "実行にかかった合計時間 [秒]",
             lambda raw: _parse_number(raw, min_value=0),
         )
-        step3_prompted |= prompter.ask_field(
-            step_3, "stdout_file", "標準出力ログのファイル名/相対パス (任意)", _parse_string, empty_value=""
+        if step_3["stdout_file"] is None:
+            step_3["stdout_file"] = prompter.ask(
+                "標準出力ログのファイル名/相対パス (任意)", _parse_string, empty_value=""
+            )
+            # Save pending follow-ups together with the log answer so resume can find them.
+            step_3["arrival_timeouts"] = step_3["arrival_timeouts"] or None
+            step_3["settling_notes"] = step_3["settling_notes"] or None
+            prompter._autosave()
+        prompter.ask_field(
+            step_3,
+            "arrival_timeouts",
+            "到達タイムアウトした関節 (なし=Enter または none)",
+            lambda raw: _parse_joint_list(raw, allow_duplicates=True),
+            hint="[例: shoulder / 2 / none]",
+            empty_value=[],
         )
-        if step3_prompted and not step_3["arrival_timeouts"]:
-            prompter.ask_field(
-                step_3,
-                "arrival_timeouts",
-                "到達タイムアウトした関節 (なし=Enter または none)",
-                lambda raw: _parse_joint_list(raw, allow_duplicates=True),
-                hint="[例: shoulder / 2 / none]",
-                only_if_none=False,
-            )
-        if step3_prompted and step_3["settling_notes"] == "":
-            prompter.ask_field(
-                step_3,
-                "settling_notes",
-                "収束・整定の様子に関するメモ (任意)",
-                _parse_string,
-                is_note=True,
-                only_if_none=False,
-            )
+        prompter.ask_field(
+            step_3,
+            "settling_notes",
+            "収束・整定の様子に関するメモ (任意)",
+            _parse_string,
+            empty_value="",
+            is_note=True,
+        )
 
     # 7. Stop conditions
     stops = record["stop_conditions"]
@@ -790,7 +794,7 @@ def _run_prompts(prompter, record, *, resume, today_str):
     att_needs = any(
         attachments[k] is None for k in ("phase_a_photo_file", "chain_layout_photo_file")
     )
-    notes_needs = record["notes"] == "" and (not resume or prompter.any_prompted)
+    notes_needs = record["notes"] is None or (record["notes"] == "" and (att_needs or prompter.any_prompted))
     if att_needs or notes_needs:
         prompter.say("\n[8/8] 添付ファイル・全体メモ")
     prompter.ask_field(
@@ -803,9 +807,10 @@ def _run_prompts(prompter, record, *, resume, today_str):
         _parse_string,
         empty_value="",
     )
-    if record["notes"] == "" and (not resume or prompter.any_prompted):
+    if notes_needs:
         prompter.ask_field(
-            record, "notes", "セッション全体のメモ (任意)", _parse_string, is_note=True, only_if_none=False
+            record, "notes", "セッション全体のメモ (任意)", _parse_string,
+            empty_value="", is_note=True, only_if_none=False,
         )
 
 
@@ -865,6 +870,8 @@ def run_session(
     try:
         _validate_target_path(path, resume=resume, force=force)
         record = merge_with_template(load_record_strict(path)) if resume else load_template()
+        if not resume:
+            record["session"]["notes"] = record["notes"] = None
     except (OSError, ValueError, DecimalException, RecursionError) as error:
         stderr.write(f"エラー: {error}\n")
         return 2
@@ -879,7 +886,7 @@ def run_session(
     prompter.say("各回答のたびに自動保存されます。ハードウェア操作コマンドは実行しません。")
 
     try:
-        _run_prompts(prompter, record, resume=resume, today_str=today_str)
+        _run_prompts(prompter, record, today_str=today_str)
     except _StopSession as stop:
         reason = "入力終端 (EOF)" if stop.eof else "ユーザー中断"
         prompter.say(f"\n{reason}のため記録を一時停止しました。")
