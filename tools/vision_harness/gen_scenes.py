@@ -70,7 +70,11 @@ def degrade(image, rng):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="Directory for clean and degraded scenes")
+    parser.add_argument("--seed", type=int, default=50,
+                        help="Layout seed; noise uses seed + 1 (default: 50)")
     args = parser.parse_args()
+    if args.seed < 0:
+        parser.error("--seed must be non-negative")
 
     homography = pixel_to_world()
     calibration = calibration_text(homography)
@@ -80,15 +84,15 @@ def main():
     world_x = (x / w).reshape(u.shape)
     world_y = (y / w).reshape(v.shape)
     try:
-        write_scenes(args.output, world_x, world_y, calibration)
+        write_scenes(args.output, world_x, world_y, calibration, args.seed)
     except OSError as error:
         print(f"gen_scenes.py: error: {error}", file=sys.stderr)
         return 2
 
 
-def write_scenes(output, world_x, world_y, calibration):
-    layout_rng = np.random.default_rng(50)
-    noise_rng = np.random.default_rng(51)
+def write_scenes(output, world_x, world_y, calibration, seed=50):
+    layout_rng = np.random.default_rng(seed)
+    noise_rng = np.random.default_rng(seed + 1)
     for number in range(1, 21):
         clean, truth = render(world_x, world_y, layout_rng)
         ground_truth = json.dumps(truth, indent=2) + "\n"

@@ -97,6 +97,17 @@ def evaluate_set(binary, directory):
     }
 
 
+def failed_criteria(clean):
+    """Names of the pre-registered clean criteria that the metrics miss."""
+    median, p95 = clean["median_error_mm"], clean["p95_error_mm"]
+    checks = (
+        ("detection_rate", clean["detection_rate"] >= 0.95),
+        ("median_error_mm", median is not None and median <= 2.0),
+        ("p95_error_mm", p95 is not None and p95 <= 5.0),
+    )
+    return [name for name, ok in checks if not ok]
+
+
 def summarize(report):
     def mm(value):
         return "n/a" if value is None else f"{value:.3f} mm"
@@ -114,26 +125,37 @@ def summarize(report):
 
 
 def is_harness_output(path):
+    return is_output(path, "report.json", is_report, is_verdict_line)
+
+
+def is_report(report):
+    return (
+        isinstance(report, dict)
+        and {"clean", "degraded"} <= report.keys()
+        and report.get("clean_verdict") in ("PASS", "FAIL")
+    )
+
+
+def is_verdict_line(line):
+    return line in (VERDICT_LINE.format("PASS"), VERDICT_LINE.format("FAIL"))
+
+
+def is_output(path, report_name, is_report_content, is_last_line):
     if not stat.S_ISREG(path.lstat().st_mode):
         return False
     content = path.read_text(encoding="utf-8")
-    if path.name == "report.json":
-        report = json.loads(content)
-        return (
-            isinstance(report, dict)
-            and {"clean", "degraded"} <= report.keys()
-            and report.get("clean_verdict") in ("PASS", "FAIL")
-        )
+    if path.name == report_name:
+        return is_report_content(json.loads(content))
     lines = content.splitlines()
-    return bool(lines) and lines[-1] in (VERDICT_LINE.format("PASS"), VERDICT_LINE.format("FAIL"))
+    return bool(lines) and is_last_line(lines[-1])
 
 
-def clear_stale_reports(paths):
+def clear_stale_reports(paths, recognize=is_harness_output):
     # A blocked path must not prevent cleanup of the other verdict file.
     errors = []
     for path in paths:
         try:
-            if not is_harness_output(path):
+            if not recognize(path):
                 raise ValueError("existing path is not a harness report")
             path.unlink()
         except FileNotFoundError:
@@ -166,11 +188,7 @@ def main():
         binary = args.binary.resolve()
         report = {name: evaluate_set(binary, args.scenes / name) for name in ("clean", "degraded")}
         clean = report["clean"]
-        passed = (
-            clean["detection_rate"] >= 0.95
-            and clean["median_error_mm"] <= 2.0
-            and clean["p95_error_mm"] <= 5.0
-        )
+        passed = not failed_criteria(clean)
         report["clean_verdict"] = "PASS" if passed else "FAIL"
         summary = summarize(report)
         write_reports(((report_path, json.dumps(report, indent=2) + "\n"), (summary_path, summary)))

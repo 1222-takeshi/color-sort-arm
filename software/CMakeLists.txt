@@ -160,6 +160,10 @@ if(ENABLE_VISION_HARNESS)
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_vision_harness.cmake)
   set_tests_properties(vision_harness PROPERTIES
                        LABELS vision_harness RESOURCE_LOCK vision_harness TIMEOUT 900)
+  add_test(NAME vision_harness_unit_tests
+           COMMAND Python3::Interpreter -B -m unittest discover -s tools/vision_harness
+           WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/..")
+  set_tests_properties(vision_harness_unit_tests PROPERTIES LABELS vision_harness)
 endif()
 
 if(ENABLE_BUS_HARNESSES)
