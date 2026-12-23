@@ -66,7 +66,8 @@ class StrictJson {
   }
 
   template <typename ReadField>
-  void object(std::initializer_list<std::string_view> keys, ReadField read) {
+  void object(std::initializer_list<std::string_view> keys, ReadField read,
+              std::size_t required_count) {
     expect('{');
     unsigned seen = 0;
     whitespace();
@@ -75,7 +76,7 @@ class StrictJson {
         const auto key = readString();
         const auto found = std::find(keys.begin(), keys.end(), key);
         if (found == keys.end()) fail("unknown key '" + std::string(key) + "'");
-        const auto index = found - keys.begin();
+        const auto index = static_cast<std::size_t>(found - keys.begin());
         const unsigned bit = 1u << index;
         if (seen & bit) fail("duplicate key '" + std::string(key) + "'");
         seen |= bit;
@@ -86,10 +87,25 @@ class StrictJson {
         expect(',');
       }
     }
-    for (std::size_t i = 0; i < keys.size(); ++i) {
+    for (std::size_t i = 0; i < required_count; ++i) {
       if (!(seen & (1u << i)))
         fail("missing key '" + std::string(keys.begin()[i]) + "'");
     }
+  }
+
+  template <typename ReadField>
+  void object(std::initializer_list<std::string_view> keys, ReadField read) {
+    object(keys, read, keys.size());
+  }
+
+  int readProfileVersion(int expected) {
+    const int value = readNumber<int>(
+        "expected profile_version integer without fraction or exponent");
+    if (value != expected) {
+      fail("unsupported profile_version " + std::to_string(value) +
+           " (expected " + std::to_string(expected) + ")");
+    }
+    return value;
   }
 
   bool digit() const { return peek() >= '0' && peek() <= '9'; }

@@ -1,12 +1,13 @@
 from decimal import Decimal
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
 
-from convert_calibration_first_motion import convert_calibration, format_json
+from convert_calibration_first_motion import PROFILE_VERSION, convert_calibration, format_json
 from test_grade_calibration_first_motion import TEMPLATE, passing_record
 
 CLI = [sys.executable, str(Path(__file__).with_name("convert_calibration_first_motion.py"))]
@@ -26,6 +27,7 @@ class CalibrationConversionTest(unittest.TestCase):
         )
         converted = convert_calibration(self.record, 0)
         self.assertEqual(converted, {
+            "profile_version": PROFILE_VERSION,
             "joints": [
                 {"id": 1, "joint": "base", "reference_steps": 2000, "sign_flip": True},
                 {"id": 2, "joint": "shoulder", "reference_steps": 2048, "sign_flip": False},
@@ -40,6 +42,7 @@ class CalibrationConversionTest(unittest.TestCase):
             },
         })
         text = format_json(converted)
+        self.assertIn('"profile_version": 1', text)
         self.assertIn('"link2": 115.10000000000000000001', text)
         self.assertIn('"shoulder_offset": -0.3', text)
         self.assertEqual(json.loads(text, parse_float=Decimal), converted)
@@ -123,3 +126,23 @@ class CalibrationConversionTest(unittest.TestCase):
                     res = subprocess.run([*CLI, str(target), *extra], capture_output=True, text=True)
                     self.assertEqual((res.returncode, res.stdout), (2, ""))
                     self.assertTrue(res.stderr.strip())
+
+    @unittest.skipUnless(os.environ.get("DRIVER_CALIBRATION_TESTS"),
+                         "C++ driver calibration loader binary not provided")
+    def test_cpp_loader_accepts_export_and_legacy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            converted = convert_calibration(self.record, 0)
+            versioned = Path(directory) / "arm_v1.json"
+            versioned.write_text(format_json(converted), encoding="utf-8")
+            res = subprocess.run([os.environ["DRIVER_CALIBRATION_TESTS"], str(versioned)],
+                                 capture_output=True, text=True)
+            self.assertEqual((res.returncode, res.stderr), (0, ""))
+
+            legacy_data = {k: v for k, v in converted.items() if k != "profile_version"}
+            legacy = Path(directory) / "arm_legacy.json"
+            legacy.write_text(format_json(legacy_data), encoding="utf-8")
+            res = subprocess.run(
+                [os.environ["DRIVER_CALIBRATION_TESTS"], str(legacy), "--unversioned"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual((res.returncode, res.stderr), (0, ""))

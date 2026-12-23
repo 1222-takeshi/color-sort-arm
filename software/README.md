@@ -104,7 +104,11 @@ with no motion for that cycle and exits 0. The sequence retreats above
 the placement spot and has no park move between captures.
 
 `--calibration` takes the plain-text plane mapping written by
-`PlaneCalibration::save` in `core/calibration.cpp`.
+`PlaneCalibration::save` in `core/calibration.cpp`. Exported calibration
+files (`--arm-calibration`, `--calibration`, `--hsv-ranges`) carry
+`profile_version` (currently `1`); `color_sort` logs the applied profile
+version for each loaded file, and legacy files without a version still load
+and are reported as `unversioned`.
 
 Use `--arm-calibration arm.json` with any input mode to load the
 [converted arm calibration record](../tools/session_records/calibration_first_motion.md)

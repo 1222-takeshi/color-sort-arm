@@ -135,7 +135,7 @@ if(Python3_FOUND)
            COMMAND Python3::Interpreter -m unittest discover -s tools/session_records
            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/..")
   set_tests_properties(session_record_tests PROPERTIES
-                       ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1;HSV_RANGES_TESTS=$<TARGET_FILE:hsv_ranges_tests>")
+                       ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1;HSV_RANGES_TESTS=$<TARGET_FILE:hsv_ranges_tests>;DRIVER_CALIBRATION_TESTS=$<TARGET_FILE:driver_calibration_tests>")
   add_test(NAME aim_harness_tests
            COMMAND Python3::Interpreter
                    "${CMAKE_CURRENT_SOURCE_DIR}/../tools/aim_harness/grade.py"

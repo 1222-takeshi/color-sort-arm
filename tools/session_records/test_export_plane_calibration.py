@@ -32,6 +32,7 @@ class PlaneExporterTest(unittest.TestCase):
     def test_format(self):
         expected = (
             "# color-sort-arm plane calibration\n"
+            "profile_version 1\n"
             "homography\n0.125 0 0.125 0 0.25 -7 -0.00390625 -0 1\n"
             "pixel_points 4\n0 0\n128 0\n0 128\n128 128\n"
             "world_points 4\n0.125 -7\n32.25 -14\n0.125 25\n32.25 50\n"
@@ -111,16 +112,31 @@ class PlaneExporterTest(unittest.TestCase):
     def test_cpp_loader_and_compute(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            exported = export_plane_calibration(self.record)
             plane = root / "plane.txt"
-            plane.write_text(export_plane_calibration(self.record), encoding="utf-8")
+            plane.write_text(exported, encoding="utf-8")
+            legacy = root / "plane_legacy.txt"
+            legacy.write_text(
+                "\n".join(line for line in exported.splitlines()
+                          if not line.startswith("profile_version ")) + "\n",
+                encoding="utf-8",
+            )
             probe = root / "probe.cpp"
             probe.write_text("""
 #include "core/calibration.h"
 #include <cmath>
 
 int main(int argc, char** argv) {
-  if (argc != 2) return 1;
+  if (argc != 3) return 1;
   const auto loaded = arm::PlaneCalibration::load(argv[1]);
+  if (loaded.profile_version != 1 ||
+      arm::formatProfileVersion(loaded.profile_version) != "1")
+    return 4;
+  const auto legacy = arm::PlaneCalibration::load(argv[2]);
+  if (legacy.profile_version.has_value() ||
+      arm::formatProfileVersion(legacy.profile_version) != "unversioned")
+    return 5;
+  if (legacy.homography != loaded.homography) return 6;
   const auto computed = arm::PlaneCalibration::compute(
       loaded.pixel_points, loaded.world_points);
   if (loaded.homography != computed.homography) return 2;
@@ -135,4 +151,4 @@ int main(int argc, char** argv) {
             subprocess.run([CXX, "-std=c++17", "-I", str(ROOT / "software"), str(probe),
                             str(ROOT / "software/core/calibration.cpp"), "-o", str(executable)],
                            check=True, capture_output=True, text=True)
-            subprocess.run([str(executable), str(plane)], check=True)
+            subprocess.run([str(executable), str(plane), str(legacy)], check=True)

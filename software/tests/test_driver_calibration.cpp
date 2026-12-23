@@ -1,7 +1,9 @@
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -36,8 +38,27 @@ const std::string kJson = R"({
   }
 })";
 
+const std::string kVersionedJson = R"({
+  "profile_version": 1,
+  "joints": [
+    {"id": 1, "joint": "base", "reference_steps": 0, "sign_flip": true},
+    {"id": 2, "joint": "shoulder", "reference_steps": 2048, "sign_flip": false},
+    {"id": 3, "joint": "elbow", "reference_steps": 2049, "sign_flip": false},
+    {"id": 4, "joint": "wrist_pitch", "reference_steps": 3072, "sign_flip": true},
+    {"id": 5, "joint": "wrist_roll", "reference_steps": 4095, "sign_flip": false}
+  ],
+  "gripper": {"closed_steps": 4095, "open_steps": 0},
+  "arm_params": {
+    "link1": 115.25, "link2": 115.10000000000000000001, "link3": 90,
+    "shoulder_z": 95.5, "shoulder_offset": -0.3
+  }
+})";
+
 void verify(const arm::DriverCalibration& calibration, double expected_link2,
-            double expected_offset) {
+            double expected_offset, std::optional<int> expected_version) {
+  CHECK(calibration.profile_version == expected_version);
+  CHECK(arm::formatProfileVersion(calibration.profile_version) ==
+        (expected_version ? std::to_string(*expected_version) : "unversioned"));
   const int steps[] = {0, 2048, 2049, 3072, 4095};
   for (std::size_t i = 0; i < calibration.joints.size(); ++i) {
     CHECK(calibration.joints[i].reference_steps == steps[i]);
@@ -73,7 +94,18 @@ std::string replaceOnce(std::string text, std::string_view from,
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  // Optional: verify an exported or legacy calibration file from CLI.
+  if (argc == 2 || (argc == 3 && std::strcmp(argv[2], "--unversioned") == 0)) {
+    const auto loaded = arm::loadDriverCalibration(argv[1]);
+    const std::optional<int> expected =
+        argc == 3 ? std::nullopt
+                  : std::optional<int>(arm::kCalibrationProfileVersion);
+    CHECK(loaded.profile_version == expected);
+    CHECK(arm::formatProfileVersion(loaded.profile_version) ==
+          (expected ? "1" : "unversioned"));
+    return failures != 0;
+  }
   const std::filesystem::path path = "synthetic_driver_calibration.json";
   {
     std::ofstream out(path, std::ios::binary);
@@ -81,7 +113,14 @@ int main() {
     CHECK(static_cast<bool>(out));
   }
   try {
-    verify(arm::loadDriverCalibration(path), 115.1, -0.3);
+    // Legacy file without profile_version loads and reports as unversioned.
+    verify(arm::loadDriverCalibration(path), 115.1, -0.3, std::nullopt);
+    {
+      std::ofstream out(path, std::ios::binary);
+      out << kVersionedJson;
+      CHECK(static_cast<bool>(out));
+    }
+    verify(arm::loadDriverCalibration(path), 115.1, -0.3, 1);
     const std::string reordered =
         "\r\n\t{"
         "\"arm_params\":{\"shoulder_offset\":0,\"shoulder_z\":95.5,"
@@ -93,8 +132,8 @@ int main() {
         "{\"id\":3,\"joint\":\"elbow\",\"reference_steps\":2049,\"sign_flip\":false},"
         "{\"id\":4,\"joint\":\"wrist_pitch\",\"reference_steps\":3072,\"sign_flip\":true},"
         "{\"id\":5,\"joint\":\"wrist_roll\",\"reference_steps\":4095,\"sign_flip\":false}"
-        "]}\t\n";
-    verify(arm::parseDriverCalibration(reordered), 115.0, 0.0);
+        "],\"profile_version\":1}\t\n";
+    verify(arm::parseDriverCalibration(reordered), 115.0, 0.0, 1);
   } catch (const std::runtime_error& error) {
     check(false, error.what());
   }
@@ -162,6 +201,21 @@ int main() {
           replaceOnce(kJson, item.original, item.replacement));
     }, item.label);
   }
+
+  for (const char* bad_version :
+       {"0", "-1", "2", "1.0", "1e0", "\"1\"", "true", "null",
+        "9999999999999999999999"}) {
+    rejects([&] {
+      arm::parseDriverCalibration(replaceOnce(
+          kVersionedJson, "\"profile_version\": 1",
+          std::string("\"profile_version\": ") + bad_version));
+    }, bad_version);
+  }
+  rejects([] {
+    arm::parseDriverCalibration(replaceOnce(
+        kVersionedJson, "\"profile_version\": 1",
+        "\"profile_version\": 1, \"profile_version\": 1"));
+  }, "duplicate profile_version");
 
   rejects([] { arm::parseDriverCalibration(replaceOnce(kJson, "base", std::string("ba\0se", 5))); },
           "embedded NUL in string");

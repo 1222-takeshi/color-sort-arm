@@ -77,7 +77,7 @@ python3 tools/session_records/convert_calibration_first_motion.py \
 ```
 
 The tool re-runs the grader, refuses non-`PASS` records, and prints
-deterministic JSON with logical-zero `reference_steps` and `sign_flip` for
+deterministic JSON with `profile_version` (`1`), logical-zero `reference_steps` and `sign_flip` for
 joints 1–5, measured gripper `closed_steps` and `open_steps` (not the
 half-open pose reading), and `arm_params` in millimetres. Exit codes are `0`
 on success and `2` on any non-`PASS`, malformed, unreadable, or out-of-range
@@ -101,7 +101,8 @@ python3 tools/session_records/export_plane_calibration.py path/to/record.json \
 ```
 
 The exporter recomputes the pixel-to-world homography from the four measured
-correspondences in record order and writes the text format accepted by
+correspondences in record order and writes the text format (including
+`profile_version 1`) accepted by
 `color_sort --calibration path/to/plane.txt`. The recorded calibration file
 path serves as session metadata. Completely blank marker rows are allowed.
 More than four complete markers makes the original fit ambiguous, so keep and
