@@ -65,8 +65,8 @@ struct SkippedTarget {
 struct SortingRunReport {
   int cycles_run = 0;
   int objects_sorted = 0;
-  std::vector<SkippedTarget> skipped_unreachable;
   CycleStopReason stop_reason = CycleStopReason::kCycleLimitReached;
+  std::vector<SkippedTarget> skipped_unreachable{};
 };
 
 // Run up to `cycles` cycles, each sorting a fresh set of detections from

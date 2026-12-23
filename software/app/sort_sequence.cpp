@@ -133,9 +133,8 @@ bool pickAndPlaceImpl(ArmDriver& driver, const std::string& label,
     driver.setGripper(1.0);
     driver.moveJoints(plan.place_above);
   } catch (const UnreachableError& e) {
-    std::cerr << "warning: unreachable, skipping (" << label << " @ " << x
-              << ", " << y << "): " << e.what() << "\n";
-    if (unreachable_reason) *unreachable_reason = e.what();
+    std::cerr << "warning: motion failed (" << label << " @ " << x << ", "
+              << y << "): " << e.what() << "\n";
     return false;
   }
   std::cout << "done: " << label << " from (" << x << ", " << y

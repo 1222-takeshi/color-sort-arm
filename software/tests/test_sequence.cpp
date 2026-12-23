@@ -544,11 +544,13 @@ void testFailedPlaceDoesNotExcludePosition() {
       {detectionAt(calib, "red", red_place->first, red_place->second)}};
   size_t fetched = 0;
   FailFirstPlaceDriver d;
+  arm::SortingRunReport run_report;
   CHECK(arm::runSortingCycles(2, [&] { return frames.at(fetched++); }, calib,
-                              d) == 1);
+                              d, arm::kDefaultParams, &run_report) == 1);
   CHECK(fetched == 2);
   CHECK(d.calls.size() == 16);
   CHECK(isFullSequence(d.calls, 7));
+  CHECK(run_report.skipped_unreachable.empty());
 }
 
 void testPlacedExclusionDoesNotLeakAcrossRuns() {
