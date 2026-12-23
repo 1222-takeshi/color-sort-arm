@@ -7,6 +7,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -18,6 +19,15 @@
 #include "vision/detection.h"
 
 namespace arm {
+
+// Exclusion radius [mm] around a successfully placed position in later
+// cycles of the same runSortingCycles() call.
+inline constexpr double kPlacedExclusionRadiusMm = 20.0;
+
+// Work-plane placement spot (x, y) [mm] for a known color label, or
+// std::nullopt if no placement spot is defined for that color.
+std::optional<std::pair<double, double>> placePosition(
+    const std::string& label);
 
 // Pick one object and carry it to the placement spot for its color.
 // Returns true on success. Warns and returns false for unknown colors,
@@ -36,9 +46,11 @@ int runSorting(const std::vector<Detection>& detections,
 using DetectionProvider = std::function<std::vector<Detection>()>;
 
 // Run a fixed number of cycles, each sorting a new set of detections from
-// the provider; returns the total number of objects processed. Throws
-// std::invalid_argument if cycles <= 0, InterruptedError, and whatever
-// the provider throws.
+// the provider; returns the total number of objects processed. After a
+// successful place, detections of that color within
+// kPlacedExclusionRadiusMm of its placement spot are excluded in later
+// cycles of the same run. Throws std::invalid_argument if cycles <= 0,
+// InterruptedError, and whatever the provider throws.
 int runSortingCycles(int cycles, const DetectionProvider& provider,
                      const PlaneCalibration& calib, ArmDriver& driver,
                      const ArmParams& params = kDefaultParams);

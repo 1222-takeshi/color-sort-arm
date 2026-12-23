@@ -91,6 +91,7 @@ void testOneObjectOrder() {
 
 void testUnknownColor() {
   RecordingDriver d;
+  CHECK(!arm::placePosition("purple").has_value());
   CHECK(!arm::pickAndPlace(d, "purple", {170.0, -40.0}));
   CHECK(d.calls.empty());
 }
@@ -279,6 +280,116 @@ void testInterruptBeforeCapture() {
   CHECK(fetched == 0);
   CHECK(d.calls.empty());
 }
+
+void testPlacedPositionExcludedInLaterCycle() {
+  const auto calib = makeCalib();
+  const auto red_place = arm::placePosition("red");
+  const auto blue_place = arm::placePosition("blue");
+  CHECK(red_place.has_value());
+  CHECK(blue_place.has_value());
+  if (!red_place || !blue_place) return;
+
+  const std::vector<std::vector<arm::Detection>> frames = {
+      {detectionAt(calib, "red", 170.0, -40.0)},
+      {detectionAt(calib, "red", red_place->first, red_place->second),
+       detectionAt(calib, "red", red_place->first + 8.0,
+                   red_place->second - 6.0),
+       detectionAt(calib, "blue", 185.0, 25.0)},
+      {detectionAt(calib, "red", red_place->first, red_place->second),
+       detectionAt(calib, "blue", blue_place->first, blue_place->second),
+       detectionAt(calib, "red", 170.0, -40.0)},
+      {detectionAt(calib, "red", red_place->first, red_place->second),
+       detectionAt(calib, "blue", blue_place->first, blue_place->second)}};
+  size_t fetched = 0;
+  RecordingDriver d;
+  CHECK(arm::runSortingCycles(4, [&] { return frames.at(fetched++); }, calib,
+                              d) == 3);
+  CHECK(fetched == 4);
+  CHECK(d.calls.size() == 27);
+  CHECK(isFullSequence(d.calls, 0));
+  CHECK(isFullSequence(d.calls, 9));
+  CHECK(isFullSequence(d.calls, 18));
+  // Cycle 2 picked fresh blue (+y), not placed red (-y).
+  CHECK(d.calls[9].angles.base > 0.0);
+  // Cycle 3 picked fresh red at (170, -40), matching cycle 1's pick pose.
+  CHECK(std::fabs(d.calls[18].angles.base - d.calls[0].angles.base) < 1e-9);
+}
+
+void testFreshTargetOutsideRadiusAndOtherColorNotExcluded() {
+  const auto calib = makeCalib();
+  const auto red_place = arm::placePosition("red");
+  CHECK(red_place.has_value());
+  if (!red_place) return;
+
+  const double outside_x = red_place->first + arm::kPlacedExclusionRadiusMm + 5.0;
+  const std::vector<std::vector<arm::Detection>> frames = {
+      {detectionAt(calib, "red", 170.0, -40.0)},
+      {detectionAt(calib, "red", outside_x, red_place->second),
+       detectionAt(calib, "blue", red_place->first, red_place->second)}};
+  size_t fetched = 0;
+  RecordingDriver d;
+  CHECK(arm::runSortingCycles(2, [&] { return frames.at(fetched++); }, calib,
+                              d) == 3);
+  CHECK(fetched == 2);
+  CHECK(d.calls.size() == 27);
+  CHECK(isFullSequence(d.calls, 9));
+  CHECK(isFullSequence(d.calls, 18));
+}
+
+void testFailedPlaceDoesNotExcludePosition() {
+  class FailFirstPlaceDriver : public RecordingDriver {
+   public:
+    void moveJoints(const arm::JointAngles& angles) override {
+      RecordingDriver::moveJoints(angles);
+      // Fail on the first placement descent, before releasing the object.
+      if (calls.size() == 7) throw arm::UnreachableError("place unreachable");
+    }
+  };
+
+  const auto calib = makeCalib();
+  const auto red_place = arm::placePosition("red");
+  CHECK(red_place.has_value());
+  if (!red_place) return;
+
+  const std::vector<std::vector<arm::Detection>> frames = {
+      {detectionAt(calib, "red", 170.0, -40.0)},
+      {detectionAt(calib, "red", red_place->first, red_place->second)}};
+  size_t fetched = 0;
+  FailFirstPlaceDriver d;
+  CHECK(arm::runSortingCycles(2, [&] { return frames.at(fetched++); }, calib,
+                              d) == 1);
+  CHECK(fetched == 2);
+  CHECK(d.calls.size() == 16);
+  CHECK(isFullSequence(d.calls, 7));
+}
+
+void testPlacedExclusionDoesNotLeakAcrossRuns() {
+  const auto calib = makeCalib();
+  const auto red_place = arm::placePosition("red");
+  CHECK(red_place.has_value());
+  if (!red_place) return;
+
+  RecordingDriver first_run;
+  CHECK(arm::runSortingCycles(
+            1,
+            [&] {
+              return std::vector<arm::Detection>{
+                  detectionAt(calib, "red", 170.0, -40.0)};
+            },
+            calib, first_run) == 1);
+
+  RecordingDriver second_run;
+  CHECK(arm::runSortingCycles(
+            1,
+            [&] {
+              return std::vector<arm::Detection>{
+                  detectionAt(calib, "red", red_place->first,
+                              red_place->second)};
+            },
+            calib, second_run) == 1);
+  CHECK(second_run.calls.size() == 9);
+  CHECK(isFullSequence(second_run.calls, 0));
+}
 }  // namespace
 
 int main() {
@@ -294,6 +405,10 @@ int main() {
   testProviderErrorPropagates();
   testInterruptDuringEmptyFinalCapture();
   testInterruptBeforeCapture();
+  testPlacedPositionExcludedInLaterCycle();
+  testFreshTargetOutsideRadiusAndOtherColorNotExcluded();
+  testFailedPlaceDoesNotExcludePosition();
+  testPlacedExclusionDoesNotLeakAcrossRuns();
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   if (g_failures == 0) std::printf("ALL TESTS PASSED\n");
   return g_failures == 0 ? 0 : 1;

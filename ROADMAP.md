@@ -46,8 +46,9 @@ merge.
 ## M5 - End-to-end sorting
 
 - [x] Bounded detect -> pick -> place cycles via `--cycles`, with a new
-  capture request per camera cycle
+  capture request per camera cycle, excluding successfully placed
+  positions from later cycles of the same run
 - [ ] Detect -> pick -> place loop running continuously on real hardware.
-  Placed objects still in view can be picked again, and the arm retreats
-  above the placement spot without parking between captures.
+  The arm retreats above the placement spot without parking between
+  captures.
 - [ ] Grasp verification using servo position/current feedback plus camera

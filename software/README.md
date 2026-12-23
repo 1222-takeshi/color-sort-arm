@@ -91,9 +91,11 @@ is set before resolution starts. Image decoding happens after the fetch.
 times, fetching a new frame each time with no added delay; the reported
 count is the total over all cycles. Values above 1 require
 `--camera-url`. A failed fetch ends the run, and with `--port` torque-off
-is attempted. Objects already placed are not excluded from later frames,
-so any that remain in view can be picked again. The sequence retreats
-above the placement spot and has no park move between captures.
+is attempted. After a successful place, detections of that color within
+20 mm of its placement spot are excluded in later cycles of the same run,
+so already-placed objects remaining in view are not re-targeted while
+fresh targets elsewhere still run. The sequence retreats above the
+placement spot and has no park move between captures.
 
 `--calibration` takes the plain-text plane mapping written by
 `PlaneCalibration::save` in `core/calibration.cpp`.
