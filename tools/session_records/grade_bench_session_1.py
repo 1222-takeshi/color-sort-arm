@@ -65,12 +65,27 @@ def observations(record, prefix, rows):
     return read, check
 
 
-def grade(record):
+def _validate_schema(record):
     if (type(record) is not dict or record.get("schema") != "bench_session_1"
             or type(record.get("schema_version")) is not int or record["schema_version"] != 2):
         raise ValueError("Expected bench_session_1 schema version 2")
 
+
+def grade_prerequisites(record):
+    _validate_schema(record)
     rows = []
+    _, check = observations(section(record, "prerequisites"), "Prerequisites", rows)
+    for key in ("adapter_3v3_confirmed", "polarity_confirmed", "bridge_pico_flashed_and_labelled"):
+        check(key)
+    check("adapter_mode", enum("uart", "not_present"), lambda value: True)
+    for key in ("psu_unloaded_v", "single_servo_current_limit_a"):
+        check(key, number, lambda value: True)
+    return rows
+
+
+def grade(record):
+    rows = grade_prerequisites(record)
+
     def present(value):
         return True
 
@@ -79,13 +94,6 @@ def grade(record):
 
     def all_ids(value):
         return set(value) == IDS
-
-    _, check = observations(section(record, "prerequisites"), "Prerequisites", rows)
-    for key in ("adapter_3v3_confirmed", "polarity_confirmed", "bridge_pico_flashed_and_labelled"):
-        check(key)
-    check("adapter_mode", enum("uart", "not_present"), present)
-    for key in ("psu_unloaded_v", "single_servo_current_limit_a"):
-        check(key, number, present)
 
     servos = record.get("servos")
     if type(servos) is not list or len(servos) != len(JOINTS):

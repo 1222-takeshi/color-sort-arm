@@ -85,22 +85,18 @@ def _grade_joints(entries, rows):
         rows.append((label, result, ", ".join(details)))
 
 
-def grade_calibration(record):
-    """Return (check, result, details) rows for the session."""
+def _validate_schema(record):
     if (type(record) is not dict or record.get("schema") != "calibration_first_motion"
             or type(record.get("schema_version")) is not int or record["schema_version"] != 1):
         raise ValueError("Expected calibration_first_motion schema version 1")
 
+
+def grade_prerequisites(record):
+    """Validate schema and return grading rows for the prerequisites section."""
+    _validate_schema(record)
     rows = []
-    read, _ = observations(record, "Record", rows)
-
-    def section(key, label):
-        return observations(read(key, dict) or {}, label, rows)
-
-    session, _ = section("session", "Session")
-    _report_metadata(record, session, rows)
-
-    read_prereq, check = section("prerequisites", "Prerequisites")
+    read_record, _ = observations(record, "Record", rows)
+    read_prereq, check = observations(read_record("prerequisites", dict) or {}, "Prerequisites", rows)
     for key in ("bring_up_done", "power_check_passed", "tools_ready"):
         check(key)
     supply = read_prereq("supply_used", str)
@@ -111,6 +107,23 @@ def grade_calibration(record):
     else:
         result, details = "FAIL", "blank"
     rows.append(("Prerequisites / supply used", result, details))
+    return rows
+
+
+def grade_calibration(record):
+    """Return (check, result, details) rows for the session."""
+    _validate_schema(record)
+
+    rows = []
+    read, _ = observations(record, "Record", rows)
+
+    def section(key, label):
+        return observations(read(key, dict) or {}, label, rows)
+
+    session, _ = section("session", "Session")
+    _report_metadata(record, session, rows)
+
+    rows.extend(grade_prerequisites(record))
 
     read_assembly, check = section("assembly_verification", "Assembly")
     for key in (

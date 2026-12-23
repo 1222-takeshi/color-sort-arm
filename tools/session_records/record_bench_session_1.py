@@ -344,34 +344,12 @@ class _SessionPrompter:
                 self.say(f"  無効な入力です: {error}")
 
 
-def _run_prompts(prompter, record, *, today_str):
-    # 1. Session metadata
-    session = record["session"]
-    section_prompted = False
-    if any(session[k] is None for k in ("date", "host_software_git_hash", "bridge_firmware_git_hash", "notes")):
-        prompter.say("\n[1/8] セッション情報")
-    section_prompted |= prompter.ask_field(
-        session,
-        "date",
-        "実施日 (YYYY-MM-DD)",
-        _parse_date,
-        hint=f"[Enter={today_str}, -=スキップ]",
-        empty_value=today_str,
-        skip_token="-",
-    )
-    section_prompted |= prompter.ask_field(
-        session, "host_software_git_hash", "ホスト側ソフトウェアの Git ハッシュ (任意)", _parse_string, empty_value=""
-    )
-    section_prompted |= prompter.ask_field(
-        session, "bridge_firmware_git_hash", "ブリッジファームウェアの Git ハッシュ (任意)", _parse_string, empty_value=""
-    )
-    if session["notes"] is None or (section_prompted and session["notes"] == ""):
-        prompter.ask_field(
-            session, "notes", "セッション情報のメモ (任意)", _parse_string,
-            empty_value="", is_note=True, only_if_none=False,
-        )
-
-    # 2. Prerequisites
+def prompt_prerequisites(
+    prompter,
+    record,
+    *,
+    heading="\n[2/8] 事前準備 (docs/wiring.md / docs/bench_session_1.md)",
+):
     prereq = record["prerequisites"]
     prereq_keys = (
         "adapter_3v3_confirmed",
@@ -382,7 +360,7 @@ def _run_prompts(prompter, record, *, today_str):
         "bridge_pico_flashed_and_labelled",
     )
     if any(prereq[k] is None for k in prereq_keys):
-        prompter.say("\n[2/8] 事前準備 (docs/wiring.md / docs/bench_session_1.md)")
+        prompter.say(heading)
     prompter.ask_field(
         prereq,
         "adapter_3v3_confirmed",
@@ -422,6 +400,37 @@ def _run_prompts(prompter, record, *, today_str):
         _parse_bool,
         hint="[y/n]",
     )
+
+
+def _run_prompts(prompter, record, *, today_str):
+    # 1. Session metadata
+    session = record["session"]
+    section_prompted = False
+    if any(session[k] is None for k in ("date", "host_software_git_hash", "bridge_firmware_git_hash", "notes")):
+        prompter.say("\n[1/8] セッション情報")
+    section_prompted |= prompter.ask_field(
+        session,
+        "date",
+        "実施日 (YYYY-MM-DD)",
+        _parse_date,
+        hint=f"[Enter={today_str}, -=スキップ]",
+        empty_value=today_str,
+        skip_token="-",
+    )
+    section_prompted |= prompter.ask_field(
+        session, "host_software_git_hash", "ホスト側ソフトウェアの Git ハッシュ (任意)", _parse_string, empty_value=""
+    )
+    section_prompted |= prompter.ask_field(
+        session, "bridge_firmware_git_hash", "ブリッジファームウェアの Git ハッシュ (任意)", _parse_string, empty_value=""
+    )
+    if session["notes"] is None or (section_prompted and session["notes"] == ""):
+        prompter.ask_field(
+            session, "notes", "セッション情報のメモ (任意)", _parse_string,
+            empty_value="", is_note=True, only_if_none=False,
+        )
+
+    # 2. Prerequisites
+    prompt_prerequisites(prompter, record)
 
     # 3. Servos (Step 1)
     servo_header_printed = False

@@ -81,11 +81,26 @@ def _check_ip(read, rows, key, prior=None):
     return value
 
 
-def grade_a_to_c(record):
-    """Validate a version 1 record and return rows for preconditions and A-C."""
+def _validate_schema(record):
     if (type(record) is not dict or record.get("schema") != "esp32cam_acceptance"
             or type(record.get("schema_version")) is not int or record["schema_version"] != 1):
         raise ValueError("Expected esp32cam_acceptance schema version 1")
+
+
+def grade_preconditions(record):
+    """Validate schema and return grading rows for the preconditions section."""
+    _validate_schema(record)
+    rows = []
+    read, check = observations(section(record, "preconditions"), "Preconditions", rows)
+    for key in PRECONDITIONS:
+        check(key)
+    _check_vga(read, rows, "Preconditions", "expected_framesize")
+    return rows
+
+
+def grade_a_to_c(record):
+    """Validate a version 1 record and return rows for preconditions and A-C."""
+    _validate_schema(record)
 
     rows = []
 
@@ -105,10 +120,7 @@ def grade_a_to_c(record):
     file_text = ", ".join(f"{field} recorded" for field in files) or "none recorded"
     rows.append(("Attachments", "REPORT ONLY", file_text))
 
-    read, check = observations(section(record, "preconditions"), "Preconditions", rows)
-    for key in PRECONDITIONS:
-        check(key)
-    _check_vga(read, rows, "Preconditions", "expected_framesize")
+    rows.extend(grade_preconditions(record))
 
     a = section(record, "a_bring_up")
     read, check = observations(section(a, "status"), "A status", rows)

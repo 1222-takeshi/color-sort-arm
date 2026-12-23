@@ -56,6 +56,14 @@ def _rows(defaults, loaded, *, fixed_order=False):
     return list(recorded.values()) + blanks[:max(0, len(defaults) - len(recorded))]
 
 
+def load_template():
+    return load_record(TEMPLATE_PATH)
+
+
+def merge_with_template(loaded):
+    return _merge(load_template(), loaded)
+
+
 def _merge(template, loaded):
     if (not isinstance(loaded, dict) or loaded.get("schema") != template["schema"]
             or type(loaded.get("schema_version")) is not int
@@ -206,6 +214,15 @@ def _parse_attachments(raw):
     return paths
 
 
+def prompt_prerequisites(prompter, record, *, heading="事前条件"):
+    return _group(prompter, record["prerequisites"], (
+        ("bring_up_done", "サーボの立ち上げ確認は済んだか", common._parse_bool),
+        ("power_check_passed", "電源チェックに合格したか", common._parse_bool),
+        ("tools_ready", "測定工具と PC の準備ができたか", common._parse_bool),
+        ("supply_used", "使用した電源", common._parse_string),
+    ), heading=heading)
+
+
 def _run_prompts(prompter, record, today):
     boolean = common._parse_bool
     string = common._parse_string
@@ -221,12 +238,7 @@ def _run_prompts(prompter, record, today):
             prompter.ask_field(session, "notes", "セッション情報のメモ (任意)", string,
                                empty_value="", is_note=True, only_if_none=False)
 
-    _group(prompter, record["prerequisites"], (
-        ("bring_up_done", "サーボの立ち上げ確認は済んだか", boolean),
-        ("power_check_passed", "電源チェックに合格したか", boolean),
-        ("tools_ready", "測定工具と PC の準備ができたか", boolean),
-        ("supply_used", "使用した電源", string),
-    ), heading="事前条件")
+    prompt_prerequisites(prompter, record)
     _group(prompter, record["assembly_verification"], (
         ("frame_screws_snug_and_parts_intact", "フレームのねじは締まり、部品に割れはないか", boolean),
         ("horns_fixed_at_center", "全ホーンを中央 (2048) で固定したか", boolean),

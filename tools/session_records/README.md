@@ -62,3 +62,19 @@ The command prints a Markdown table and overall verdict. Exit codes are
 INCOMPLETE. A failure takes precedence over missing observations.
 Version 2 uses the operator's read-back observation and displays the
 absolute tick delta for reference. Step 3 is report-only.
+
+## Combined pre-check dry run
+
+To run the pre-checks of all three guided recorders (`bench`, `esp32cam`,
+`calibration`) in order in dry/preparation mode and print one consolidated
+`READY` / `NOT READY` summary without connecting to hardware, sending motion,
+or writing files:
+
+```sh
+python3 tools/session_records/run_prechecks.py
+```
+
+Pass `--bench`, `--esp32cam`, or `--calibration` to pre-load existing JSON
+records read-only, and `--no-prompt` to evaluate without interactive prompts.
+Exit codes match the graders (`0` READY/PASS, `1` NOT READY/FAIL, `2` input
+error, `3` NOT READY/INCOMPLETE, `130` Ctrl+C).
