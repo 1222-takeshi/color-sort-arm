@@ -15,11 +15,12 @@ except ImportError:
     from grade_esp32cam_acceptance import LABELS, grade
     from grade_calibration_first_motion import load_record
 
+PROFILE_VERSION = 1
 MAXIMA = (179, 255, 255)
 
 
 def export_hsv_ranges(record):
-    """Return {label: [{"lower": [...], "upper": [...]}]} from a PASS record."""
+    """Return exported HSV ranges with profile_version from a PASS record."""
     _, verdict = grade(record)
     if verdict != "PASS":
         raise ValueError(f"Record grades {verdict}; only an overall PASS can be exported")
@@ -30,7 +31,7 @@ def export_hsv_ranges(record):
     if set(ranges) != set(LABELS):
         raise ValueError("final_hsv_ranges must cover exactly red, green, blue, and yellow")
 
-    exported = {}
+    exported = {"profile_version": PROFILE_VERSION}
     for label in LABELS:
         intervals = ranges[label]
         if type(intervals) is not list or not intervals:
@@ -59,6 +60,8 @@ def export_hsv_ranges(record):
 def format_json(ranges):
     """Serialize in label order with one interval per line and a final newline."""
     lines = []
+    if "profile_version" in ranges:
+        lines.append(f'  "profile_version": {json.dumps(ranges["profile_version"])}')
     for label in LABELS:
         items = ",\n".join(
             f'    {{"lower": {json.dumps(i["lower"])}, "upper": {json.dumps(i["upper"])}}}'

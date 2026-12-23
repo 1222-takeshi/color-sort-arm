@@ -2,13 +2,16 @@
 
 #include <array>
 #include <filesystem>
+#include <optional>
 #include <string_view>
 
 #include "app/arm_driver.h"
+#include "core/profile_version.h"
 
 namespace arm {
 
 struct DriverCalibration {
+  std::optional<int> profile_version;  // std::nullopt for legacy unversioned files.
   std::array<JointCalibration, 5> joints{};  // ID n is at index n - 1.
   int closed_steps = 0;
   int open_steps = 0;

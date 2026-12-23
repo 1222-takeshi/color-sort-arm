@@ -8,14 +8,20 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "core/profile_version.h"
 
 namespace arm {
 
 class PlaneCalibration {
  public:
+  // Optional profile version loaded from or written to file; std::nullopt
+  // denotes a legacy unversioned file.
+  std::optional<int> profile_version;
   // 3x3 homography, pixel -> world (mm), row-major.
   std::array<std::array<double, 3>, 3> homography{};
   std::vector<std::pair<double, double>> pixel_points;

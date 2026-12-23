@@ -12,12 +12,18 @@ class HsvParser : private detail::StrictJson {
  public:
   explicit HsvParser(std::string_view json) : StrictJson(json, "HSV ranges") {}
 
-  std::vector<ColorRange> parse() {
+  HsvRangesProfile parse() {
     // Use the same label order as defaultColors(), regardless of JSON order.
-    std::vector<ColorRange> colors = {{"red", {}}, {"green", {}},
-                                      {"blue", {}}, {"yellow", {}}};
-    object({colors[0].name, colors[1].name, colors[2].name, colors[3].name},
-           [&](std::size_t label) {
+    HsvRangesProfile profile;
+    profile.colors = {{"red", {}}, {"green", {}}, {"blue", {}}, {"yellow", {}}};
+    object({profile.colors[0].name, profile.colors[1].name,
+            profile.colors[2].name, profile.colors[3].name, "profile_version"},
+           [&](std::size_t field) {
+      if (field == 4) {
+        profile.profile_version =
+            readProfileVersion(kCalibrationProfileVersion);
+        return;
+      }
       expect('[');
       std::set<std::pair<std::array<int, 3>, std::array<int, 3>>> seen;
       do {
@@ -27,17 +33,17 @@ class HsvParser : private detail::StrictJson {
         });
         for (std::size_t i = 0; i < range.lower.size(); ++i) {
           if (range.lower[i] > range.upper[i])
-            fail(colors[label].name + ": lower exceeds upper");
+            fail(profile.colors[field].name + ": lower exceeds upper");
         }
         if (!seen.emplace(range.lower, range.upper).second)
-          fail(colors[label].name + ": duplicate HSV interval");
-        colors[label].ranges.push_back(range);
+          fail(profile.colors[field].name + ": duplicate HSV interval");
+        profile.colors[field].ranges.push_back(range);
         whitespace();
       } while (take(','));
       expect(']');
-    });
+    }, 4);
     finish();
-    return colors;
+    return profile;
   }
 
  private:
@@ -58,12 +64,20 @@ class HsvParser : private detail::StrictJson {
 
 }  // namespace
 
-std::vector<ColorRange> parseHsvRanges(std::string_view json) {
+HsvRangesProfile parseHsvRangesProfile(std::string_view json) {
   return HsvParser(json).parse();
 }
 
+HsvRangesProfile loadHsvRangesProfile(const std::filesystem::path& path) {
+  return parseHsvRangesProfile(detail::readJsonFile(path, "HSV ranges"));
+}
+
+std::vector<ColorRange> parseHsvRanges(std::string_view json) {
+  return parseHsvRangesProfile(json).colors;
+}
+
 std::vector<ColorRange> loadHsvRanges(const std::filesystem::path& path) {
-  return parseHsvRanges(detail::readJsonFile(path, "HSV ranges"));
+  return loadHsvRangesProfile(path).colors;
 }
 
 }  // namespace arm

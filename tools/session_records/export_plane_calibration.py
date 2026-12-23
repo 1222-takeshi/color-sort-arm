@@ -14,6 +14,9 @@ except ImportError:
     from grade_calibration_first_motion import MARKER_FIELDS, grade, load_record
 
 
+PROFILE_VERSION = 1
+
+
 def _solve_homography(pixels, worlds):
     # Match PlaneCalibration::compute: fix h22 to 1 and use partial pivoting.
     rows = []
@@ -94,7 +97,8 @@ def export_plane_calibration(record):
     def line(values):
         return " ".join(format(value, ".17g") for value in values)
 
-    lines = ["# color-sort-arm plane calibration", "homography", line(coefficients),
+    lines = ["# color-sort-arm plane calibration", f"profile_version {PROFILE_VERSION}",
+             "homography", line(coefficients),
              "pixel_points 4", *map(line, pixels), "world_points 4", *map(line, worlds)]
     return "\n".join(lines) + "\n"
 

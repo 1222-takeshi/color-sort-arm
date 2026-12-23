@@ -18,6 +18,7 @@ RANGES = {
     "green": [{"lower": [40, 70, 60], "upper": [85, 255, 255]}],
 }
 EXPECTED = """{
+  "profile_version": 1,
   "red": [
     {"lower": [170, 90, 70], "upper": [179, 255, 255]},
     {"lower": [0, 0, 0], "upper": [0, 0, 0]}
@@ -46,7 +47,7 @@ class ExportHsvRangesTest(FullPassingRecordTestCase):
     def test_pass_export_exact_text_and_order(self):
         text = format_json(export_hsv_ranges(self.record))
         self.assertEqual(text, EXPECTED)
-        self.assertEqual(json.loads(text), RANGES)
+        self.assertEqual(json.loads(text), {"profile_version": 1, **RANGES})
 
     def test_refuses_non_pass_and_unusable_ranges(self):
         with self.assertRaises(ValueError):  # INCOMPLETE
@@ -123,6 +124,12 @@ class ExportHsvRangesTest(FullPassingRecordTestCase):
             out = Path(directory) / "ranges.json"
             out.write_text(format_json(export_hsv_ranges(self.record)), encoding="utf-8")
             res = subprocess.run([os.environ["HSV_RANGES_TESTS"], str(out)],
+                                 capture_output=True, text=True)
+            self.assertEqual((res.returncode, res.stderr), (0, ""))
+
+            legacy = Path(directory) / "ranges_legacy.json"
+            legacy.write_text(format_json(RANGES), encoding="utf-8")
+            res = subprocess.run([os.environ["HSV_RANGES_TESTS"], str(legacy), "--unversioned"],
                                  capture_output=True, text=True)
             self.assertEqual((res.returncode, res.stderr), (0, ""))
 

@@ -45,7 +45,8 @@ the JSON and resume. Exit codes match the grader, plus `130` after Ctrl+C.
 ## Export tuned HSV ranges
 
 Once the whole record grades overall `PASS` and `tuning_performed` is true,
-export `final_hsv_ranges` as the bare JSON object the app loads:
+export `final_hsv_ranges` as the JSON object (with `profile_version: 1`)
+the app loads:
 
 ```sh
 python3 tools/session_records/export_esp32cam_hsv_ranges.py \

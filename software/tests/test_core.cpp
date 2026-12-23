@@ -231,11 +231,20 @@ void testPixelWorldRoundtrip() {
 void testSaveLoadRoundtrip() {
   const arm::PlaneCalibration calib =
       arm::PlaneCalibration::compute(kPixelCorners, kWorldCorners);
+  CHECK(calib.profile_version == arm::kCalibrationProfileVersion);
   const std::filesystem::path path =
       std::filesystem::temp_directory_path() / "color_sort_test_calib.txt";
   calib.save(path.string());
+  {
+    std::ifstream saved(path);
+    std::string text((std::istreambuf_iterator<char>(saved)),
+                     std::istreambuf_iterator<char>());
+    CHECK(text.find("profile_version 1\n") != std::string::npos);
+  }
   const arm::PlaneCalibration loaded =
       arm::PlaneCalibration::load(path.string());
+  CHECK(loaded.profile_version == arm::kCalibrationProfileVersion);
+  CHECK(arm::formatProfileVersion(loaded.profile_version) == "1");
   for (int r = 0; r < 3; ++r)
     for (int c = 0; c < 3; ++c)
       CHECK_NEAR(loaded.homography[r][c], calib.homography[r][c], 1e-9);
@@ -287,17 +296,28 @@ arm::PlaneCalibration loadCalibrationText(const std::string& content) {
 }
 
 void testLoadValidVariations() {
-  const auto loaded = loadCalibrationText(
+  const auto legacy = loadCalibrationText(
       "# header\r\n"
       "world_points 4 # reordered section\r\n1 2 3 4 5 6 7 8\r\n"
       "homography\r\n+1 0 0\r\n0 1 0\r\n0 0 1\r\n"
       "pixel_points 4\r\n1 2 3 4 5 6 7 8\r\n# trailing comment");
   const std::vector<std::pair<double, double>> points = {
       {1, 2}, {3, 4}, {5, 6}, {7, 8}};
-  CHECK(loaded.world_points == points);
-  CHECK(loaded.pixel_points == points);
-  CHECK_NEAR(loaded.pixelToWorld(2, 3).first, 2, 1e-9);
-  CHECK_NEAR(loaded.pixelToWorld(2, 3).second, 3, 1e-9);
+  CHECK(!legacy.profile_version.has_value());
+  CHECK(arm::formatProfileVersion(legacy.profile_version) == "unversioned");
+  CHECK(legacy.world_points == points);
+  CHECK(legacy.pixel_points == points);
+  CHECK_NEAR(legacy.pixelToWorld(2, 3).first, 2, 1e-9);
+  CHECK_NEAR(legacy.pixelToWorld(2, 3).second, 3, 1e-9);
+
+  const auto versioned = loadCalibrationText(
+      "# header\n"
+      "world_points 4 1 2 3 4 5 6 7 8\n"
+      "profile_version 1 # inline comment\n"
+      "homography 1 0 0 0 1 0 0 0 1\n"
+      "pixel_points 4 1 2 3 4 5 6 7 8\n");
+  CHECK(versioned.profile_version == 1);
+  CHECK(arm::formatProfileVersion(versioned.profile_version) == "1");
 }
 
 void testLoadRejectsInvalidFiles() {
@@ -308,6 +328,14 @@ void testLoadRejectsInvalidFiles() {
   const std::string invalid[] = {
       "", "# only comments", p + w, h + w, h + p,
       complete + h, complete + p, complete + w,
+      "profile_version 1\n" + complete + "profile_version 1\n",
+      "profile_version\n" + complete,
+      "profile_version 0\n" + complete,
+      "profile_version -1\n" + complete,
+      "profile_version 2\n" + complete,
+      "profile_version 1.0\n" + complete,
+      "profile_version v1\n" + complete,
+      "profile_version 99999999999999999999999\n" + complete,
       "homography 1 0 0 0 1 0 0 0",
       "homography nan 0 0 0 1 0 0 0 1\n" + p + w,
       "homography 1x 0 0 0 1 0 0 0 1\n" + p + w,

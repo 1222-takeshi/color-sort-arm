@@ -341,10 +341,10 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
-  std::optional<std::vector<arm::ColorRange>> hsv_ranges;
+  std::optional<arm::HsvRangesProfile> hsv_ranges;
   if (hsv_ranges_path) {
     try {
-      hsv_ranges = arm::loadHsvRanges(hsv_ranges_path);
+      hsv_ranges = arm::loadHsvRangesProfile(hsv_ranges_path);
     } catch (const std::exception& e) {
       std::cerr << "error: --hsv-ranges " << hsv_ranges_path << ": "
                 << e.what() << "\n";
@@ -352,7 +352,7 @@ int main(int argc, char** argv) {
     }
   }
 #ifdef COLOR_SORT_WITH_OPENCV
-  const auto& colors = hsv_ranges ? *hsv_ranges : arm::defaultColors();
+  const auto& colors = hsv_ranges ? hsv_ranges->colors : arm::defaultColors();
 #endif
 
   std::optional<arm::DriverCalibration> arm_calibration;
@@ -395,6 +395,20 @@ int main(int argc, char** argv) {
   } catch (const std::exception& e) {
     std::cerr << "error: " << e.what() << "\n";
     return 1;
+  }
+
+  if (arm_calibration) {
+    std::cout << "arm calibration profile version: "
+              << arm::formatProfileVersion(arm_calibration->profile_version)
+              << "\n";
+  }
+  if (!synthetic) {
+    std::cout << "plane calibration profile version: "
+              << arm::formatProfileVersion(calib.profile_version) << "\n";
+  }
+  if (hsv_ranges) {
+    std::cout << "hsv ranges profile version: "
+              << arm::formatProfileVersion(hsv_ranges->profile_version) << "\n";
   }
 
   // Called once per cycle. A camera run captures a new frame each time;

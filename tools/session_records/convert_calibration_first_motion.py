@@ -13,6 +13,7 @@ try:
 except ImportError:
     from grade_calibration_first_motion import grade, load_record
 
+PROFILE_VERSION = 1
 STEPS_PER_REV = 4096
 MAX_STEPS = STEPS_PER_REV - 1
 ARM_PARAM_KEYS = ("link1", "link2", "link3", "shoulder_z", "shoulder_offset")
@@ -72,6 +73,7 @@ def convert_calibration(record, wrist_roll_pose_deg):
 
     links = record["link_measurements"]
     return {
+        "profile_version": PROFILE_VERSION,
         "joints": joints,
         "gripper": {"closed_steps": closed_steps, "open_steps": open_steps},
         "arm_params": {key: links[f"{key}_mm"] for key in ARM_PARAM_KEYS},

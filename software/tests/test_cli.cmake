@@ -36,6 +36,13 @@ expect(2 "usage:" --unknown)
 expect(2 "usage:" --synthetic --unknown)
 expect(0 "sorting complete: 4 object" --synthetic)
 expect(0 "sorting complete: 4 object" --synthetic --cycles 1)
+execute_process(COMMAND "${COLOR_SORT}" --synthetic
+                        --calibration /nonexistent/plane.txt
+                TIMEOUT 10 RESULT_VARIABLE result OUTPUT_VARIABLE out)
+if(NOT result STREQUAL "0" OR NOT out MATCHES "sorting complete: 4 object" OR
+   out MATCHES "plane calibration profile version:")
+  message(SEND_ERROR "Synthetic run with an unused plane file exited ${result}:\n${out}")
+endif()
 
 # Unreachable targets in a synthetic run: mixed skips only unreachable objects
 # and completes the rest; all-unreachable stops cleanly like an empty scene.
@@ -56,8 +63,50 @@ file(WRITE "${mixed_arm}" [=[
   }
 }
 ]=])
-expect(0 "sorting complete: 3 object\\(s\\), 1 unreachable skipped.*warning: unreachable, skipping \\(yellow @"
+expect(0 "arm calibration profile version: unversioned.*sorting complete: 3 object\\(s\\), 1 unreachable skipped.*warning: unreachable, skipping \\(yellow @"
        --synthetic --arm-calibration "${mixed_arm}")
+
+set(versioned_arm "${CMAKE_CURRENT_BINARY_DIR}/cli-versioned-arm.json")
+file(WRITE "${versioned_arm}" [=[
+{
+  "profile_version": 1,
+  "joints": [
+    {"id": 1, "joint": "base", "reference_steps": 2048, "sign_flip": false},
+    {"id": 2, "joint": "shoulder", "reference_steps": 2048, "sign_flip": false},
+    {"id": 3, "joint": "elbow", "reference_steps": 2048, "sign_flip": false},
+    {"id": 4, "joint": "wrist_pitch", "reference_steps": 2048, "sign_flip": false},
+    {"id": 5, "joint": "wrist_roll", "reference_steps": 2048, "sign_flip": false}
+  ],
+  "gripper": {"closed_steps": 2048, "open_steps": 2500},
+  "arm_params": {
+    "link1": 115.0, "link2": 115.0, "link3": 90.0,
+    "shoulder_z": 95.0, "shoulder_offset": 0.0
+  }
+}
+]=])
+expect(0 "arm calibration profile version: 1.*sorting complete: 4 object"
+       --synthetic --arm-calibration "${versioned_arm}")
+
+set(bad_version_arm "${CMAKE_CURRENT_BINARY_DIR}/cli-bad-version-arm.json")
+file(WRITE "${bad_version_arm}" [=[
+{
+  "profile_version": 2,
+  "joints": [
+    {"id": 1, "joint": "base", "reference_steps": 2048, "sign_flip": false},
+    {"id": 2, "joint": "shoulder", "reference_steps": 2048, "sign_flip": false},
+    {"id": 3, "joint": "elbow", "reference_steps": 2048, "sign_flip": false},
+    {"id": 4, "joint": "wrist_pitch", "reference_steps": 2048, "sign_flip": false},
+    {"id": 5, "joint": "wrist_roll", "reference_steps": 2048, "sign_flip": false}
+  ],
+  "gripper": {"closed_steps": 2048, "open_steps": 2500},
+  "arm_params": {
+    "link1": 115.0, "link2": 115.0, "link3": 90.0,
+    "shoulder_z": 95.0, "shoulder_offset": 0.0
+  }
+}
+]=])
+expect(1 "--arm-calibration.*unsupported profile_version"
+       --synthetic --arm-calibration "${bad_version_arm}")
 
 set(short_arm "${CMAKE_CURRENT_BINARY_DIR}/cli-short-arm.json")
 file(WRITE "${short_arm}" [=[
@@ -78,7 +127,7 @@ file(WRITE "${short_arm}" [=[
 ]=])
 expect(0 "cycle 1: no sortable objects; stopping.*sorting complete: 0 object\\(s\\), 4 unreachable skipped \\(stopped after cycle 1: no sortable objects\\).*warning: unreachable, skipping \\(red @"
        --synthetic --arm-calibration "${short_arm}")
-file(REMOVE "${mixed_arm}" "${short_arm}")
+file(REMOVE "${mixed_arm}" "${versioned_arm}" "${bad_version_arm}" "${short_arm}")
 
 expect(2 "--hsv-ranges requires --image or --camera-url"
        --synthetic --hsv-ranges /nonexistent/hsv.json --port /nonexistent/tty)
@@ -127,14 +176,37 @@ world_points 4 140 -12 163 -12 163 11 140 11
   "yellow": [{"lower":[20,90,80],"upper":[35,255,255]}]
 }
 ]=])
-  expect(0 "detected: red" --image "${image}" --calibration "${plane}")
-  expect(0 "detected: green" --image "${image}" --calibration "${plane}"
-         --hsv-ranges "${ranges}")
+  expect(0 "plane calibration profile version: unversioned.*detected: red"
+         --image "${image}" --calibration "${plane}")
+  expect(0 "plane calibration profile version: unversioned.*hsv ranges profile version: unversioned.*detected: green"
+         --image "${image}" --calibration "${plane}" --hsv-ranges "${ranges}")
+  set(versioned_plane "${CMAKE_CURRENT_BINARY_DIR}/cli-hsv-plane-v1.txt")
+  set(versioned_ranges "${CMAKE_CURRENT_BINARY_DIR}/cli-hsv-ranges-v1.json")
+  file(WRITE "${versioned_plane}" [=[
+# color-sort-arm plane calibration
+profile_version 1
+homography 1 0 140 0 1 -12 0 0 1
+pixel_points 4 0 0 23 0 23 23 0 23
+world_points 4 140 -12 163 -12 163 11 140 11
+]=])
+  file(WRITE "${versioned_ranges}" [=[
+{
+  "profile_version": 1,
+  "red": [{"lower":[40,70,60],"upper":[85,255,255]}],
+  "green": [{"lower":[0,255,255],"upper":[0,255,255]}],
+  "blue": [{"lower":[95,90,60],"upper":[130,255,255]}],
+  "yellow": [{"lower":[20,90,80],"upper":[35,255,255]}]
+}
+]=])
+  expect(0 "plane calibration profile version: 1.*hsv ranges profile version: 1.*detected: green"
+         --image "${image}" --calibration "${versioned_plane}"
+         --hsv-ranges "${versioned_ranges}")
   set(empty_image "${CMAKE_CURRENT_BINARY_DIR}/cli-empty.ppm")
   string(REPEAT "0 0 0 " 24 empty_pixels)
   string(REPEAT "${empty_pixels}\n" 24 empty_rows)
   file(WRITE "${empty_image}" "P3\n24 24\n255\n${empty_rows}")
   expect(0 "0 object\\(s\\) detected.*cycle 1: no sortable objects; stopping.*sorting complete: 0 object\\(s\\) \\(stopped after cycle 1: no sortable objects\\)"
          --image "${empty_image}" --calibration "${plane}")
-  file(REMOVE "${image}" "${empty_image}" "${plane}" "${ranges}")
+  file(REMOVE "${image}" "${empty_image}" "${plane}" "${ranges}"
+       "${versioned_plane}" "${versioned_ranges}")
 endif()

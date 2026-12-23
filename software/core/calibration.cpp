@@ -154,6 +154,7 @@ PlaneCalibration PlaneCalibration::compute(
   const std::array<double, 8> h = solveLinear8(a, b);
 
   PlaneCalibration calib;
+  calib.profile_version = kCalibrationProfileVersion;
   calib.homography = {{{h[0], h[1], h[2]},
                        {h[3], h[4], h[5]},
                        {h[6], h[7], 1.0}}};
@@ -186,6 +187,7 @@ std::vector<std::pair<double, double>> PlaneCalibration::pixelsToWorld(
 // Plain-text calibration format:
 //
 //   # color-sort-arm plane calibration
+//   profile_version 1  (optional for legacy files)
 //   homography
 //   <h00> <h01> <h02> <h10> <h11> <h12> <h20> <h21> <h22>
 //   pixel_points <n>
@@ -197,6 +199,8 @@ void PlaneCalibration::save(const std::string& path) const {
   if (!out) throw std::runtime_error("cannot open for writing: " + path);
   out.imbue(std::locale::classic());
   out << "# color-sort-arm plane calibration\n";
+  out << "profile_version "
+      << profile_version.value_or(kCalibrationProfileVersion) << "\n";
   out << std::setprecision(17);
   out << "homography\n";
   for (int r = 0; r < 3; ++r) {
@@ -218,7 +222,19 @@ PlaneCalibration PlaneCalibration::load(const std::string& path) {
   bool has_homography = false;
   std::string token;
   while (nextToken(in, token)) {
-    if (token == "homography") {
+    if (token == "profile_version") {
+      if (calib.profile_version.has_value()) {
+        throw std::runtime_error("duplicate profile_version section: " + path);
+      }
+      const int version = readNumber<int>(in, token);
+      if (version != kCalibrationProfileVersion) {
+        throw std::runtime_error(
+            "unsupported profile_version " + std::to_string(version) +
+            " (expected " + std::to_string(kCalibrationProfileVersion) + "): " +
+            path);
+      }
+      calib.profile_version = version;
+    } else if (token == "homography") {
       if (has_homography) {
         throw std::runtime_error("duplicate homography section: " + path);
       }

@@ -18,7 +18,8 @@ class CalibrationParser : private detail::StrictJson {
 
   DriverCalibration parse() {
     DriverCalibration result{};
-    object({"joints", "gripper", "arm_params"}, [&](std::size_t field) {
+    object({"joints", "gripper", "arm_params", "profile_version"},
+           [&](std::size_t field) {
       switch (field) {
         case 0: readJoints(result.joints); break;
         case 1:
@@ -30,8 +31,12 @@ class CalibrationParser : private detail::StrictJson {
             fail("gripper closed_steps and open_steps must differ");
           break;
         case 2: readArmParams(result.arm_params); break;
+        case 3:
+          result.profile_version =
+              readProfileVersion(kCalibrationProfileVersion);
+          break;
       }
-    });
+    }, 3);
     finish();
     return result;
   }
