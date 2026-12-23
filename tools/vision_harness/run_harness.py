@@ -74,7 +74,8 @@ def evaluate_scene(binary, scene):
             detail = process.stderr.strip() or process.stdout.strip()
             raise ValueError(f"color_sort exited with status {process.returncode}: {detail}")
         return match_errors(truth, parse_detections(process.stdout))
-    except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired) as error:
+    except (OSError, ValueError, TypeError, KeyError, OverflowError,
+            subprocess.TimeoutExpired) as error:
         raise ValueError(f"{scene}: {error}") from error
 
 
@@ -125,7 +126,7 @@ def summarize(report):
 
 
 def is_harness_output(path):
-    return is_output(path, "report.json", is_report, is_verdict_line)
+    return is_output(path, "report.json", is_report, is_summary)
 
 
 def is_report(report):
@@ -136,18 +137,17 @@ def is_report(report):
     )
 
 
-def is_verdict_line(line):
-    return line in (VERDICT_LINE.format("PASS"), VERDICT_LINE.format("FAIL"))
+def is_summary(lines):
+    return bool(lines) and lines[-1] in (VERDICT_LINE.format("PASS"), VERDICT_LINE.format("FAIL"))
 
 
-def is_output(path, report_name, is_report_content, is_last_line):
+def is_output(path, report_name, is_report_content, is_summary_lines):
     if not stat.S_ISREG(path.lstat().st_mode):
         return False
     content = path.read_text(encoding="utf-8")
     if path.name == report_name:
         return is_report_content(json.loads(content))
-    lines = content.splitlines()
-    return bool(lines) and is_last_line(lines[-1])
+    return is_summary_lines(content.splitlines())
 
 
 def clear_stale_reports(paths, recognize=is_harness_output):
@@ -175,6 +175,14 @@ def write_reports(outputs):
         cleanup.pop_all()
 
 
+def resolve_binary(path):
+    try:
+        return path.resolve()
+    except RuntimeError as error:
+        # Python versions before 3.13 raise RuntimeError on symlink loops.
+        raise ValueError(str(error)) from error
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path, help="Path to the built color_sort binary")
@@ -185,7 +193,7 @@ def main():
         report_path = args.scenes / "report.json"
         summary_path = args.scenes / "summary.txt"
         clear_stale_reports((report_path, summary_path))
-        binary = args.binary.resolve()
+        binary = resolve_binary(args.binary)
         report = {name: evaluate_set(binary, args.scenes / name) for name in ("clean", "degraded")}
         clean = report["clean"]
         passed = not failed_criteria(clean)

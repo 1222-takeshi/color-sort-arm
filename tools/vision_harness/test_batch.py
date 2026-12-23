@@ -27,6 +27,13 @@ def run_main(batch, evaluate_set):
     return status, out.getvalue(), err.getvalue()
 
 
+def run_cli(batch, binary="/bin/true"):
+    return subprocess.run(
+        [sys.executable, "-B", str(Path(__file__).parent / "run_batch.py"),
+         str(binary), str(batch)],
+        capture_output=True, text=True)
+
+
 def by_name(results):
     def evaluate_set(binary, directory):
         result = results[directory.parent.name][directory.name]
@@ -102,19 +109,37 @@ class BatchTest(unittest.TestCase):
             self.assertFalse((batch / "batch_summary.txt").exists())
 
     def test_missing_batch_directory_is_a_run_error(self):
-        result = subprocess.run(
-            [sys.executable, "-B", str(Path(__file__).parent / "run_batch.py"),
-             "/bin/true", "/nonexistent/batch"],
-            capture_output=True, text=True)
+        result = run_cli("/nonexistent/batch")
         self.assertEqual(result.returncode, 2)
         self.assertNotIn("Traceback", result.stderr)
+
+    def test_binary_symlink_loop_is_a_run_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            batch = self.make_batch(tmp, ["a"])
+            binary = batch / "binary"
+            binary.symlink_to(binary.name)
+            result = run_cli(batch, binary)
+            self.assertEqual(result.returncode, 2)
+            self.assertNotIn("Traceback", result.stderr)
+
+    def test_out_of_range_coordinate_does_not_abort_batch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            batch = self.make_batch(tmp, ["a", "b"])
+            scene = batch / "a" / "clean" / "scene_01"
+            scene.mkdir(parents=True)
+            truth = [{"label": label, "x_mm": 10**400, "y_mm": 0}
+                     for label in ("red", "green", "blue", "yellow")]
+            (scene / "ground_truth.json").write_text(json.dumps(truth))
+            self.assertEqual(run_cli(batch).returncode, 2)
+            entries = json.loads((batch / "batch_report.json").read_text())["entries"]
+            self.assertEqual([(entry["name"], entry["outcome"]) for entry in entries],
+                             [("a", "ERROR"), ("b", "ERROR")])
+            self.assertIn(str(scene), entries[0]["error"])
 
     def test_stale_report_removed_when_run_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             batch = self.make_batch(tmp, ["a"])
-            (batch / "batch_report.json").write_text(
-                json.dumps({"entries": [], "totals": {}}))
-            (batch / "batch_summary.txt").write_text("Batch: 1 PASS, 0 FAIL, 0 ERROR\n")
+            self.assertEqual(run_main(batch, lambda b, d: METRICS)[0], 0)
             blocked = batch / "a"
             with patch.object(run_batch.run_harness, "write_reports",
                               side_effect=OSError("disk full")), \
@@ -152,6 +177,24 @@ class BatchTest(unittest.TestCase):
             self.assertEqual(status, 2)
             self.assertTrue(report.exists())
             self.assertTrue(summary.exists())
+
+    def test_partial_batch_signatures_do_not_identify_unrelated_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            batch = self.make_batch(tmp, ["a"])
+            report = batch / "batch_report.json"
+            inventory = '{"entries": ["incoming parts"], "totals": {"parts": 1}}'
+            report.write_text(inventory)
+            summary = batch / "batch_summary.txt"
+            notes = "Meeting notes\nBatch: 1 PASS, 0 FAIL, 0 ERROR\n"
+            summary.write_text(notes)
+
+            status, _, stderr = run_main(batch, lambda b, d: METRICS)
+
+            self.assertEqual(status, 2)
+            self.assertIn(str(report), stderr)
+            self.assertIn(str(summary), stderr)
+            self.assertEqual(report.read_text(), inventory)
+            self.assertEqual(summary.read_text(), notes)
 
     def test_previous_batch_report_is_replaced(self):
         with tempfile.TemporaryDirectory() as tmp:

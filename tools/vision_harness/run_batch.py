@@ -20,6 +20,8 @@ SUMMARY_NAME = "batch_summary.txt"
 TOTALS_LINE = "Batch: {} PASS, {} FAIL, {} ERROR"
 TOTALS_PATTERN = re.compile(r"Batch: [0-9]+ PASS, [0-9]+ FAIL, [0-9]+ ERROR")
 BREAKDOWN_KEYS = ("detection_rate", "median_error_mm", "p95_error_mm", "error")
+BREAKDOWN_PREFIX = "Failure breakdown: "
+BREAKDOWN_PATTERN = re.compile(BREAKDOWN_PREFIX + ", ".join(f"{k} [0-9]+" for k in BREAKDOWN_KEYS))
 
 
 def grade_entry(binary, directory):
@@ -59,19 +61,34 @@ def summarize(report):
             detail = f": failed {', '.join(entry['failed_criteria'])}"
         lines.append(f"{entry['name']}: {entry['outcome']}{detail}")
     breakdown = report["failure_breakdown"]
-    lines.append("Failure breakdown: " + ", ".join(f"{k} {breakdown[k]}" for k in BREAKDOWN_KEYS))
+    lines.append(BREAKDOWN_PREFIX + ", ".join(f"{k} {breakdown[k]}" for k in BREAKDOWN_KEYS))
     totals = report["totals"]
     lines.append(TOTALS_LINE.format(totals["pass"], totals["fail"], totals["error"]))
     return "\n".join(lines) + "\n"
 
 
 def is_batch_output(path):
-    return run_harness.is_output(
-        path, REPORT_NAME,
-        lambda report: (isinstance(report, dict) and {"entries", "totals"} <= report.keys()
-                        and isinstance(report["entries"], list)),
-        lambda line: TOTALS_PATTERN.fullmatch(line) is not None,
+    return run_harness.is_output(path, REPORT_NAME, is_batch_report, is_batch_summary)
+
+
+def is_batch_report(report):
+    if (not isinstance(report, dict)
+            or report.keys() != {"entries", "totals", "failure_breakdown"}
+            or not isinstance(report["entries"], list)):
+        return False
+    return all(
+        isinstance(counts, dict) and counts.keys() == keys
+        and all(type(value) is int and value >= 0 for value in counts.values())
+        for counts, keys in (
+            (report["totals"], {"entries", "pass", "fail", "error"}),
+            (report["failure_breakdown"], set(BREAKDOWN_KEYS)),
+        )
     )
+
+
+def is_batch_summary(lines):
+    return (len(lines) >= 2 and BREAKDOWN_PATTERN.fullmatch(lines[-2]) is not None
+            and TOTALS_PATTERN.fullmatch(lines[-1]) is not None)
 
 
 def main():
@@ -84,7 +101,7 @@ def main():
         report_path = args.batch / REPORT_NAME
         summary_path = args.batch / SUMMARY_NAME
         run_harness.clear_stale_reports((report_path, summary_path), is_batch_output)
-        binary = args.binary.resolve()
+        binary = run_harness.resolve_binary(args.binary)
         directories = sorted(path for path in args.batch.iterdir() if path.is_dir())
         if not directories:
             raise ValueError(f"{args.batch}: no scene-set subdirectories")
