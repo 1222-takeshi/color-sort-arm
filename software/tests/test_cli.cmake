@@ -36,6 +36,13 @@ expect(2 "usage:" --unknown)
 expect(2 "usage:" --synthetic --unknown)
 expect(0 "sorting complete: 4 object" --synthetic)
 expect(0 "sorting complete: 4 object" --synthetic --cycles 1)
+execute_process(COMMAND "${COLOR_SORT}" --synthetic
+                        --calibration /nonexistent/plane.txt
+                TIMEOUT 10 RESULT_VARIABLE result OUTPUT_VARIABLE out)
+if(NOT result STREQUAL "0" OR NOT out MATCHES "sorting complete: 4 object" OR
+   out MATCHES "plane calibration profile version:")
+  message(SEND_ERROR "Synthetic run with an unused plane file exited ${result}:\n${out}")
+endif()
 
 # Unreachable targets in a synthetic run: mixed skips only unreachable objects
 # and completes the rest; all-unreachable stops cleanly like an empty scene.

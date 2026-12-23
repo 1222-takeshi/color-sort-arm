@@ -402,7 +402,7 @@ int main(int argc, char** argv) {
               << arm::formatProfileVersion(arm_calibration->profile_version)
               << "\n";
   }
-  if (!calibration_path.empty()) {
+  if (!synthetic) {
     std::cout << "plane calibration profile version: "
               << arm::formatProfileVersion(calib.profile_version) << "\n";
   }
