@@ -30,8 +30,10 @@ std::optional<std::pair<double, double>> placePosition(
     const std::string& label);
 
 // Pick one object and carry it to the placement spot for its color.
-// Returns true on success. Warns and returns false for unknown colors,
-// invalid IK input, or unreachable targets. Throws InterruptedError.
+// Solves all pick and place IK waypoints before issuing any driver
+// commands so an unreachable target is never commanded. Returns true on
+// success. Warns and returns false for unknown colors, invalid IK input,
+// or unreachable targets. Throws InterruptedError.
 bool pickAndPlace(ArmDriver& driver, const std::string& label,
                   const std::pair<double, double>& world_xy,
                   const ArmParams& params = kDefaultParams);
@@ -51,23 +53,35 @@ enum class CycleStopReason {
   kNoSortableObjects,
 };
 
+// Record of a detected target skipped because IK had no solution.
+struct SkippedTarget {
+  int cycle = 0;                         // 1-based cycle index
+  std::string label;
+  std::pair<double, double> world_xy{};  // work-plane position [mm]
+  std::string reason;
+};
+
 // Summary reported by runSortingCycles() on normal return.
 struct SortingRunReport {
   int cycles_run = 0;
   int objects_sorted = 0;
   CycleStopReason stop_reason = CycleStopReason::kCycleLimitReached;
+  std::vector<SkippedTarget> skipped_unreachable{};
 };
 
 // Run up to `cycles` cycles, each sorting a fresh set of detections from
 // the provider; returns the total number of objects processed. After a
 // successful place, detections of that color within
 // kPlacedExclusionRadiusMm of its placement spot are excluded in later
-// cycles of the same run. When a fresh capture has no sortable objects
+// cycles of the same run. Targets whose pick or place waypoints have no
+// IK solution are skipped without commanding the driver, logged, and
+// recorded in `report->skipped_unreachable` while remaining reachable
+// detections continue. When a fresh capture has no sortable objects
 // (an empty scene, or only already-placed, unknown, invalid, or
-// immediately unreachable detections), the loop stops cleanly with no
-// motion for that cycle instead of continuing or failing. If `report` is
-// non-null, it is populated on normal return. Throws std::invalid_argument
-// if cycles <= 0, InterruptedError, and whatever the provider throws.
+// unreachable detections), the loop stops cleanly with no motion for
+// that cycle instead of continuing or failing. If `report` is non-null,
+// it is populated on normal return. Throws std::invalid_argument if
+// cycles <= 0, InterruptedError, and whatever the provider throws.
 int runSortingCycles(int cycles, const DetectionProvider& provider,
                      const PlaneCalibration& calib, ArmDriver& driver,
                      const ArmParams& params = kDefaultParams,

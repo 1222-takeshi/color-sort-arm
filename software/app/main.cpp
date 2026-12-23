@@ -456,12 +456,15 @@ int main(int argc, char** argv) {
     std::cerr << "error: " << e.what() << "\n";
     return 1;
   }
-  if (report.stop_reason == arm::CycleStopReason::kNoSortableObjects) {
-    std::cout << "sorting complete: " << done
-              << " object(s) (stopped after cycle " << report.cycles_run
-              << ": no sortable objects)\n";
-  } else {
-    std::cout << "sorting complete: " << done << " object(s)\n";
+  std::cout << "sorting complete: " << done << " object(s)";
+  if (!report.skipped_unreachable.empty()) {
+    std::cout << ", " << report.skipped_unreachable.size()
+              << " unreachable skipped";
   }
+  if (report.stop_reason == arm::CycleStopReason::kNoSortableObjects) {
+    std::cout << " (stopped after cycle " << report.cycles_run
+              << ": no sortable objects)";
+  }
+  std::cout << "\n";
   return 0;
 }

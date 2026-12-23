@@ -544,11 +544,13 @@ void testFailedPlaceDoesNotExcludePosition() {
       {detectionAt(calib, "red", red_place->first, red_place->second)}};
   size_t fetched = 0;
   FailFirstPlaceDriver d;
+  arm::SortingRunReport run_report;
   CHECK(arm::runSortingCycles(2, [&] { return frames.at(fetched++); }, calib,
-                              d) == 1);
+                              d, arm::kDefaultParams, &run_report) == 1);
   CHECK(fetched == 2);
   CHECK(d.calls.size() == 16);
   CHECK(isFullSequence(d.calls, 7));
+  CHECK(run_report.skipped_unreachable.empty());
 }
 
 void testPlacedExclusionDoesNotLeakAcrossRuns() {
@@ -578,6 +580,233 @@ void testPlacedExclusionDoesNotLeakAcrossRuns() {
   CHECK(second_run.calls.size() == 9);
   CHECK(isFullSequence(second_run.calls, 0));
 }
+
+void testMixedReachableAndUnreachableInCycles() {
+  const auto calib = makeCalib();
+  const auto blue_place = arm::placePosition("blue");
+  CHECK(blue_place.has_value());
+  if (!blue_place) return;
+
+  // Cycle 1: unreachable red before reachable blue -> red skipped with zero
+  // motion, blue completes. Cycle 2: unreachable red + already-placed blue ->
+  // stops cleanly without fetching cycle 3.
+  const std::vector<std::vector<arm::Detection>> frames = {
+      {detectionAt(calib, "red", 600.0, 0.0),
+       detectionAt(calib, "blue", 185.0, 25.0)},
+      {detectionAt(calib, "red", 600.0, 0.0),
+       detectionAt(calib, "blue", blue_place->first, blue_place->second)},
+      {detectionAt(calib, "green", 150.0, 55.0)}};
+  size_t fetched = 0;
+  RecordingDriver d;
+  arm::SortingRunReport run_report;
+  std::string out;
+  std::string err;
+  {
+    ScopedStreamCapture capture;
+    CHECK(arm::runSortingCycles(3, [&] { return frames.at(fetched++); }, calib,
+                                d, arm::kDefaultParams, &run_report) == 1);
+    out = capture.out();
+    err = capture.err();
+  }
+  CHECK(fetched == 2);
+  CHECK(d.calls.size() == 9);
+  CHECK(isFullSequence(d.calls, 0));
+  // Only blue (positive y -> positive base angle) was commanded.
+  CHECK(d.calls[0].angles.base > 0.0);
+  CHECK(run_report.cycles_run == 2);
+  CHECK(run_report.objects_sorted == 1);
+  CHECK(run_report.stop_reason == arm::CycleStopReason::kNoSortableObjects);
+  CHECK(run_report.skipped_unreachable.size() == 2);
+  if (run_report.skipped_unreachable.size() == 2) {
+    const auto& s0 = run_report.skipped_unreachable[0];
+    CHECK(s0.cycle == 1);
+    CHECK(s0.label == "red");
+    CHECK(std::fabs(s0.world_xy.first - 600.0) < 1e-6);
+    CHECK(std::fabs(s0.world_xy.second - 0.0) < 1e-6);
+    CHECK(s0.reason.find("pick approach") != std::string::npos);
+
+    const auto& s1 = run_report.skipped_unreachable[1];
+    CHECK(s1.cycle == 2);
+    CHECK(s1.label == "red");
+    CHECK(!s1.reason.empty());
+  }
+  CHECK(err.find("warning: unreachable, skipping (red @ 600, 0):") !=
+        std::string::npos);
+  CHECK(out.find("done: blue") != std::string::npos);
+  CHECK(out.find("cycle 2: no sortable objects; stopping") !=
+        std::string::npos);
+
+  // Single-cycle mixed scene completes the reachable object and reports the
+  // skipped unreachable target with kCycleLimitReached.
+  size_t single_fetched = 0;
+  RecordingDriver single_driver;
+  arm::SortingRunReport single_report;
+  {
+    ScopedStreamCapture capture;
+    CHECK(arm::runSortingCycles(
+              1,
+              [&] {
+                ++single_fetched;
+                return frames[0];
+              },
+              calib, single_driver, arm::kDefaultParams, &single_report) == 1);
+  }
+  CHECK(single_fetched == 1);
+  CHECK(single_driver.calls.size() == 9);
+  CHECK(isFullSequence(single_driver.calls, 0));
+  CHECK(single_report.cycles_run == 1);
+  CHECK(single_report.objects_sorted == 1);
+  CHECK(single_report.stop_reason == arm::CycleStopReason::kCycleLimitReached);
+  CHECK(single_report.skipped_unreachable.size() == 1);
+}
+
+void testAllUnreachableStopsCleanlyLikeEmpty() {
+  const auto calib = makeCalib();
+  const std::vector<std::vector<arm::Detection>> frames = {
+      {detectionAt(calib, "red", 600.0, 0.0),
+       detectionAt(calib, "blue", 0.0, 600.0)},
+      {detectionAt(calib, "green", 150.0, 55.0)}};
+  size_t fetched = 0;
+  RecordingDriver d;
+  arm::SortingRunReport run_report;
+  std::string out;
+  std::string err;
+  {
+    ScopedStreamCapture capture;
+    CHECK(arm::runSortingCycles(3, [&] { return frames.at(fetched++); }, calib,
+                                d, arm::kDefaultParams, &run_report) == 0);
+    out = capture.out();
+    err = capture.err();
+  }
+  CHECK(fetched == 1);
+  CHECK(d.calls.empty());
+  CHECK(run_report.cycles_run == 1);
+  CHECK(run_report.objects_sorted == 0);
+  CHECK(run_report.stop_reason == arm::CycleStopReason::kNoSortableObjects);
+  CHECK(run_report.skipped_unreachable.size() == 2);
+  if (run_report.skipped_unreachable.size() == 2) {
+    CHECK(run_report.skipped_unreachable[0].cycle == 1);
+    CHECK(run_report.skipped_unreachable[0].label == "red");
+    CHECK(!run_report.skipped_unreachable[0].reason.empty());
+    CHECK(run_report.skipped_unreachable[1].cycle == 1);
+    CHECK(run_report.skipped_unreachable[1].label == "blue");
+    CHECK(!run_report.skipped_unreachable[1].reason.empty());
+  }
+  CHECK(err.find("warning: unreachable, skipping (red @") != std::string::npos);
+  CHECK(err.find("warning: unreachable, skipping (blue @") != std::string::npos);
+  CHECK(out.find("cycle 1: no sortable objects; stopping") !=
+        std::string::npos);
+}
+
+void testPartiallyUnreachableNeverCommanded() {
+  const auto calib = makeCalib();
+
+  // Case 1: pick approach is reachable, but pick grasp is not.
+  arm::ArmParams high_shoulder = arm::kDefaultParams;
+  high_shoulder.shoulder_z = 160.0;
+  CHECK(arm::isReachable(227.0, 0.0, 80.0, -90.0, high_shoulder));
+  CHECK(!arm::isReachable(227.0, 0.0, 20.0, -90.0, high_shoulder));
+
+  RecordingDriver grasp_mixed_driver;
+  arm::SortingRunReport grasp_mixed_report;
+  {
+    ScopedStreamCapture capture;
+    CHECK(arm::runSortingCycles(
+              1,
+              [&] {
+                return std::vector<arm::Detection>{
+                    detectionAt(calib, "red", 227.0, 0.0),
+                    detectionAt(calib, "blue", 185.0, 25.0)};
+              },
+              calib, grasp_mixed_driver, high_shoulder,
+              &grasp_mixed_report) == 1);
+  }
+  CHECK(grasp_mixed_driver.calls.size() == 9);
+  CHECK(isFullSequence(grasp_mixed_driver.calls, 0));
+  CHECK(grasp_mixed_driver.calls[0].angles.base > 0.0);
+  CHECK(grasp_mixed_report.skipped_unreachable.size() == 1);
+  if (!grasp_mixed_report.skipped_unreachable.empty()) {
+    CHECK(grasp_mixed_report.skipped_unreachable[0].label == "red");
+    CHECK(grasp_mixed_report.skipped_unreachable[0].reason.find(
+              "pick grasp") != std::string::npos);
+  }
+
+  size_t grasp_all_fetched = 0;
+  RecordingDriver grasp_all_driver;
+  arm::SortingRunReport grasp_all_report;
+  {
+    ScopedStreamCapture capture;
+    CHECK(arm::runSortingCycles(
+              3,
+              [&] {
+                ++grasp_all_fetched;
+                return std::vector<arm::Detection>{
+                    detectionAt(calib, "red", 227.0, 0.0)};
+              },
+              calib, grasp_all_driver, high_shoulder, &grasp_all_report) == 0);
+  }
+  CHECK(grasp_all_fetched == 1);
+  CHECK(grasp_all_driver.calls.empty());
+  CHECK(grasp_all_report.stop_reason ==
+        arm::CycleStopReason::kNoSortableObjects);
+  CHECK(grasp_all_report.skipped_unreachable.size() == 1);
+
+  // Case 2: pick poses are reachable, but the color's place approach is not.
+  arm::ArmParams short_arm = arm::kDefaultParams;
+  short_arm.link1 = short_arm.link2 = 95.0;
+  const auto red_place = arm::placePosition("red");
+  const auto green_place = arm::placePosition("green");
+  CHECK(red_place.has_value() && green_place.has_value());
+  if (!red_place || !green_place) return;
+  CHECK(arm::isReachable(140.0, 0.0, 80.0, -90.0, short_arm));
+  CHECK(arm::isReachable(140.0, 0.0, 20.0, -90.0, short_arm));
+  CHECK(!arm::isReachable(red_place->first, red_place->second, 105.0, -90.0,
+                          short_arm));
+  CHECK(arm::isReachable(green_place->first, green_place->second, 105.0, -90.0,
+                         short_arm));
+
+  RecordingDriver place_mixed_driver;
+  arm::SortingRunReport place_mixed_report;
+  {
+    ScopedStreamCapture capture;
+    CHECK(arm::runSortingCycles(
+              1,
+              [&] {
+                return std::vector<arm::Detection>{
+                    detectionAt(calib, "red", 140.0, 0.0),
+                    detectionAt(calib, "green", 140.0, 0.0)};
+              },
+              calib, place_mixed_driver, short_arm, &place_mixed_report) == 1);
+  }
+  CHECK(place_mixed_driver.calls.size() == 9);
+  CHECK(isFullSequence(place_mixed_driver.calls, 0));
+  CHECK(place_mixed_report.skipped_unreachable.size() == 1);
+  if (!place_mixed_report.skipped_unreachable.empty()) {
+    CHECK(place_mixed_report.skipped_unreachable[0].label == "red");
+    CHECK(place_mixed_report.skipped_unreachable[0].reason.find(
+              "place approach") != std::string::npos);
+  }
+
+  size_t place_all_fetched = 0;
+  RecordingDriver place_all_driver;
+  arm::SortingRunReport place_all_report;
+  {
+    ScopedStreamCapture capture;
+    CHECK(arm::runSortingCycles(
+              3,
+              [&] {
+                ++place_all_fetched;
+                return std::vector<arm::Detection>{
+                    detectionAt(calib, "red", 140.0, 0.0)};
+              },
+              calib, place_all_driver, short_arm, &place_all_report) == 0);
+  }
+  CHECK(place_all_fetched == 1);
+  CHECK(place_all_driver.calls.empty());
+  CHECK(place_all_report.stop_reason ==
+        arm::CycleStopReason::kNoSortableObjects);
+  CHECK(place_all_report.skipped_unreachable.size() == 1);
+}
 }  // namespace
 
 int main() {
@@ -601,6 +830,9 @@ int main() {
   testFreshTargetOutsideRadiusAndOtherColorNotExcluded();
   testFailedPlaceDoesNotExcludePosition();
   testPlacedExclusionDoesNotLeakAcrossRuns();
+  testMixedReachableAndUnreachableInCycles();
+  testAllUnreachableStopsCleanlyLikeEmpty();
+  testPartiallyUnreachableNeverCommanded();
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   if (g_failures == 0) std::printf("ALL TESTS PASSED\n");
   return g_failures == 0 ? 0 : 1;

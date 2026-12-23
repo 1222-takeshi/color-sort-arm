@@ -54,25 +54,51 @@ void recordPlacedTarget(std::vector<PlacedTarget>& placed,
   placed.push_back({label, world_xy});
 }
 
-// Move the tip to a position (tool pointing straight down).
+struct PickAndPlacePlan {
+  JointAngles pick_approach;
+  JointAngles pick_grasp;
+  JointAngles place_above;
+  JointAngles place_drop;
+  std::pair<double, double> place_xy;
+};
+
+// Solve one waypoint (tool pointing straight down).
 // Treat invalid IK input as an unreachable target for the sequence.
-void moveTo(ArmDriver& driver, double x, double y, double z,
-            const ArmParams& params, bool* motion_started = nullptr) {
-  JointAngles angles;
+JointAngles solvePose(const char* phase, double x, double y, double z,
+                      const ArmParams& params) {
   try {
-    angles = solveIk(x, y, z, kToolDown, ElbowMode::kUp, params);
+    return solveIk(x, y, z, kToolDown, ElbowMode::kUp, params);
+  } catch (const UnreachableError& e) {
+    throw UnreachableError(std::string(phase) + ": " + e.what());
   } catch (const std::invalid_argument& e) {
-    throw UnreachableError(e.what());
+    throw UnreachableError(std::string(phase) + ": " + e.what());
   }
-  if (motion_started) *motion_started = true;
-  driver.moveJoints(angles);
+}
+
+// Pre-solve all pick and place IK waypoints before issuing any motion.
+PickAndPlacePlan planPickAndPlace(const std::pair<double, double>& world_xy,
+                                  const std::array<double, 3>& place,
+                                  const ArmParams& params) {
+  const double x = world_xy.first;
+  const double y = world_xy.second;
+  PickAndPlacePlan plan;
+  plan.pick_approach =
+      solvePose("pick approach", x, y, kGraspZ + kApproachLift, params);
+  plan.pick_grasp = solvePose("pick grasp", x, y, kGraspZ, params);
+  plan.place_above = solvePose("place approach", place[0], place[1],
+                               place[2] + kApproachLift, params);
+  plan.place_drop =
+      solvePose("place drop", place[0], place[1], place[2], params);
+  plan.place_xy = {place[0], place[1]};
+  return plan;
 }
 
 bool pickAndPlaceImpl(ArmDriver& driver, const std::string& label,
                       const std::pair<double, double>& world_xy,
                       const ArmParams& params,
                       std::pair<double, double>* placed_xy,
-                      bool* motion_started) {
+                      bool* motion_started,
+                      std::optional<std::string>* unreachable_reason) {
   const auto it = placePoses().find(label);
   if (it == placePoses().end()) {
     std::cerr << "warning: no placement spot defined for color: " << label
@@ -82,30 +108,38 @@ bool pickAndPlaceImpl(ArmDriver& driver, const std::string& label,
   const double x = world_xy.first;
   const double y = world_xy.second;
   const auto& place = it->second;
+  PickAndPlacePlan plan;
   try {
-    // Pick: above -> open -> descend -> grasp -> lift.
-    moveTo(driver, x, y, kGraspZ + kApproachLift, params, motion_started);
-    driver.setGripper(1.0);
-    moveTo(driver, x, y, kGraspZ, params, motion_started);
-    driver.setGripper(0.0);
-    moveTo(driver, x, y, kGraspZ + kApproachLift, params, motion_started);
-    // Step boundary between the pick and place phases.
-    if (interruptRequested()) throw InterruptedError();
-    // Place: above the spot -> descend -> release -> retreat.
-    moveTo(driver, place[0], place[1], place[2] + kApproachLift, params,
-           motion_started);
-    moveTo(driver, place[0], place[1], place[2], params, motion_started);
-    driver.setGripper(1.0);
-    moveTo(driver, place[0], place[1], place[2] + kApproachLift, params,
-           motion_started);
+    plan = planPickAndPlace(world_xy, place, params);
   } catch (const UnreachableError& e) {
     std::cerr << "warning: unreachable, skipping (" << label << " @ " << x
               << ", " << y << "): " << e.what() << "\n";
+    if (unreachable_reason) *unreachable_reason = e.what();
+    return false;
+  }
+  try {
+    // Pick: above -> open -> descend -> grasp -> lift.
+    if (motion_started) *motion_started = true;
+    driver.moveJoints(plan.pick_approach);
+    driver.setGripper(1.0);
+    driver.moveJoints(plan.pick_grasp);
+    driver.setGripper(0.0);
+    driver.moveJoints(plan.pick_approach);
+    // Step boundary between the pick and place phases.
+    if (interruptRequested()) throw InterruptedError();
+    // Place: above the spot -> descend -> release -> retreat.
+    driver.moveJoints(plan.place_above);
+    driver.moveJoints(plan.place_drop);
+    driver.setGripper(1.0);
+    driver.moveJoints(plan.place_above);
+  } catch (const UnreachableError& e) {
+    std::cerr << "warning: motion failed (" << label << " @ " << x << ", "
+              << y << "): " << e.what() << "\n";
     return false;
   }
   std::cout << "done: " << label << " from (" << x << ", " << y
             << ") to its placement spot\n";
-  if (placed_xy) *placed_xy = {place[0], place[1]};
+  if (placed_xy) *placed_xy = plan.place_xy;
   return true;
 }
 
@@ -115,10 +149,11 @@ struct CycleOutcome {
 };
 
 CycleOutcome runSortingWithPlaced(
-    const std::vector<Detection>& detections, const PlaneCalibration& calib,
-    ArmDriver& driver, const ArmParams& params,
+    int cycle, const std::vector<Detection>& detections,
+    const PlaneCalibration& calib, ArmDriver& driver, const ArmParams& params,
     const std::vector<PlacedTarget>& excluded_placed,
-    std::vector<PlacedTarget>* newly_placed) {
+    std::vector<PlacedTarget>* newly_placed,
+    std::vector<SkippedTarget>* skipped_unreachable) {
   std::cout << detections.size() << " object(s) detected\n";
   CycleOutcome outcome;
   for (const Detection& det : detections) {
@@ -141,8 +176,14 @@ CycleOutcome runSortingWithPlaced(
     }
     std::pair<double, double> placed_xy;
     bool motion_started = false;
-    const bool placed = pickAndPlaceImpl(driver, det.label, world_xy, params,
-                                         &placed_xy, &motion_started);
+    std::optional<std::string> unreachable_reason;
+    const bool placed =
+        pickAndPlaceImpl(driver, det.label, world_xy, params, &placed_xy,
+                         &motion_started, &unreachable_reason);
+    if (unreachable_reason && skipped_unreachable) {
+      skipped_unreachable->push_back(
+          {cycle, det.label, world_xy, *unreachable_reason});
+    }
     if (placed || motion_started) outcome.had_sortable = true;
     if (placed) {
       ++outcome.done;
@@ -166,7 +207,8 @@ std::optional<std::pair<double, double>> placePosition(
 bool pickAndPlace(ArmDriver& driver, const std::string& label,
                   const std::pair<double, double>& world_xy,
                   const ArmParams& params) {
-  return pickAndPlaceImpl(driver, label, world_xy, params, nullptr, nullptr);
+  return pickAndPlaceImpl(driver, label, world_xy, params, nullptr, nullptr,
+                          nullptr);
 }
 
 // Run the sorting for one set of detections; returns the number of
@@ -174,7 +216,8 @@ bool pickAndPlace(ArmDriver& driver, const std::string& label,
 int runSorting(const std::vector<Detection>& detections,
                const PlaneCalibration& calib, ArmDriver& driver,
                const ArmParams& params) {
-  return runSortingWithPlaced(detections, calib, driver, params, {}, nullptr)
+  return runSortingWithPlaced(1, detections, calib, driver, params, {}, nullptr,
+                              nullptr)
       .done;
 }
 
@@ -191,7 +234,8 @@ int runSortingCycles(int cycles, const DetectionProvider& provider,
     ++result.cycles_run;
     std::vector<PlacedTarget> newly_placed;
     const CycleOutcome outcome = runSortingWithPlaced(
-        detections, calib, driver, params, excluded_placed, &newly_placed);
+        result.cycles_run, detections, calib, driver, params, excluded_placed,
+        &newly_placed, &result.skipped_unreachable);
     if (interruptRequested()) throw InterruptedError();
     result.objects_sorted += outcome.done;
     for (const PlacedTarget& target : newly_placed) {
