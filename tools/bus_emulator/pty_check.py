@@ -92,9 +92,9 @@ def stop_process(process):
 
 def relay(product, masters, timeout=TIMEOUT):
     deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    while (remaining := deadline - time.monotonic()) > 0:
         exited = product.poll() is not None
-        readable, _, _ = select.select(list(masters), [], [], 0.05)
+        readable, _, _ = select.select(list(masters), [], [], min(0.05, remaining))
         if exited and not readable:
             return
         for source in readable:
@@ -102,17 +102,18 @@ def relay(product, masters, timeout=TIMEOUT):
                 pending = memoryview(os.read(source, 4096))
             except BlockingIOError:
                 continue
+            destination = masters[source]
             while pending:
-                destination = masters[source]
-                _, writable, _ = select.select([], [destination], [], 0.05)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("PTY relay timed out")
+                _, writable, _ = select.select([], [destination], [], min(0.05, remaining))
                 if writable:
                     try:
                         sent = os.write(destination, pending)
                     except BlockingIOError:
                         sent = 0
                     pending = pending[sent:]
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("PTY relay timed out")
     raise TimeoutError("color_sort timed out")
 
 

@@ -25,6 +25,7 @@ import time
 # which leave the script's own directory off sys.path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pty_check import SERVO_IDS, open_pty, read_log, relay, stop_process
+from sts3215_emulator import GOAL_POSITION, TORQUE_ENABLE
 
 DEFAULT_TIMEOUT = 5.0
 
@@ -110,16 +111,10 @@ SCENARIOS = (
 )
 
 
-def torque_writes(events, value):
-    """Instruction events that write `value` to TORQUE_ENABLE (register 40)."""
-    found = []
-    for event in events:
-        params = event.get("params") or []
-        if event.get("event") == "instruction" and event.get("name") == "WRITE" and params:
-            offset = 40 - params[0] + 1
-            if 1 <= offset < len(params) and params[offset] == value:
-                found.append(event)
-    return found
+def register_value(params, address):
+    """Value written to address, if the WRITE covers it."""
+    offset = address - params[0] + 1
+    return params[offset] if 1 <= offset < len(params) else None
 
 
 def evaluate(scenario, returncode, elapsed, timeout, stdout, stderr, events):
@@ -128,33 +123,48 @@ def evaluate(scenario, returncode, elapsed, timeout, stdout, stderr, events):
     first_fault = min((e["request"] for e in faults), default=None)
     instructions = [e for e in events if e.get("event") == "instruction"]
     sync_writes = [e for e in instructions if e.get("name") == "SYNC_WRITE"]
+    writes = [e for e in instructions if e.get("name") == "WRITE" and e.get("params")]
+    goal_writes = [e for e in writes
+                   if any(register_value(e["params"], address) is not None
+                          for address in (GOAL_POSITION, GOAL_POSITION + 1))]
+    enables = [e for e in writes if register_value(e["params"], TORQUE_ENABLE)]
+    motion_writes = sync_writes + goal_writes
+    unsafe_writes = motion_writes + enables
     elapsed_text = "none" if elapsed is None else f"{elapsed:.2f} s"
+    diagnostic = any(line.startswith("error: ") and scenario.expected_error in line
+                     for line in stderr.splitlines())
 
     checks = [
         (bool(faults),
          f"emulator logged {scenario.fault_kind} fault (observed {len(faults)})"),
-        (returncode is not None and returncode != 0
+        (returncode is not None and returncode > 0
          and elapsed is not None and elapsed <= timeout,
-         f"non-zero exit within {timeout:g} s (code {returncode}, elapsed {elapsed_text})"),
-        ("error:" in stderr and scenario.expected_error in stderr
-         and "sorting complete" not in stdout,
+         f"error exit within {timeout:g} s (code {returncode}, elapsed {elapsed_text})"),
+        (diagnostic and "sorting complete" not in stdout,
          f'stderr surfaces "{scenario.expected_error}" and stdout has no "sorting complete"'),
     ]
     if not scenario.expect_mid_run:
-        enables = torque_writes(events, 1)
         checks.append((
-            not sync_writes and not enables,
-            f"no motion commanded (SYNC_WRITE: {len(sync_writes)}, torque-enable: {len(enables)})",
+            not unsafe_writes,
+            f"no motion commanded (goal or SYNC_WRITE: {len(motion_writes)}, torque-enable: {len(enables)})",
         ))
     else:
-        late_sync = [e for e in sync_writes
-                     if first_fault is not None and e["request"] > first_fault]
-        offs = [e for e in torque_writes(events, 0)
-                if first_fault is not None and e["request"] > first_fault]
+        motion_started = first_fault is not None and any(
+            e["request"] < first_fault for e in motion_writes
+        )
+        late_writes = [e for e in unsafe_writes
+                       if first_fault is not None and e["request"] > first_fault]
+        offs = [e for e in writes
+                if first_fault is not None and e["request"] > first_fault
+                and register_value(e["params"], TORQUE_ENABLE) == 0]
         off_ids = {e["packet_id"] for e in offs}
         checks.append((
-            first_fault is not None and not late_sync,
-            f"no SYNC_WRITE after fault (observed {len(late_sync)})",
+            motion_started,
+            "motion commanded before fault",
+        ))
+        checks.append((
+            first_fault is not None and not late_writes,
+            f"no motion or torque-enable writes after fault (observed {len(late_writes)})",
         ))
         checks.append((
             len(offs) == 6 and off_ids == SERVO_IDS,
@@ -195,7 +205,7 @@ def run_scenario(binary, scenario, timeout):
         problem = None
         try:
             relay(product, {bus_master: product_master, product_master: bus_master},
-                  timeout=timeout)
+                  timeout=timeout - (time.monotonic() - started))
             elapsed = time.monotonic() - started
         except TimeoutError as exc:
             elapsed = time.monotonic() - started

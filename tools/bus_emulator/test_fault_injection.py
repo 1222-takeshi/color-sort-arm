@@ -9,6 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fault_check
+import pty_check
 import sts3215_emulator as emu
 
 
@@ -203,13 +204,13 @@ class EmulatorFaultInjectionTest(unittest.TestCase):
 
 
 class FaultCheckGraderTest(unittest.TestCase):
-    def make_startup_events(self, fault_kind="no-response"):
+    def make_startup_events(self, fault_kind="no-response", servo_id=1):
         return [
             {"event": "ready", "request": 0},
             {"event": "instruction", "request": 1, "name": "PING",
-             "packet_id": 1, "ids": [1], "params": []},
+             "packet_id": servo_id, "ids": [servo_id], "params": []},
             {"event": "fault", "request": 1, "fault": fault_kind,
-             "name": "PING", "ids": [1]},
+             "name": "PING", "ids": [servo_id]},
         ]
 
     def test_startup_fault_passes_when_safe(self):
@@ -273,6 +274,33 @@ class FaultCheckGraderTest(unittest.TestCase):
         )
         self.assertFalse(all(passed for passed, _ in res_slow))
 
+    def test_startup_fault_rejects_unsafe_unicast_writes(self):
+        scenario = fault_check.SCENARIOS[0]
+        for params in ([42, 0, 8], [43, 8], [39, 0, 2]):
+            with self.subTest(params=params):
+                events = self.make_startup_events(servo_id=3) + [
+                    {"event": "instruction", "request": 2, "name": "WRITE",
+                     "packet_id": 1, "ids": [1], "params": params},
+                ]
+                checks = fault_check.evaluate(
+                    scenario, 1, 0.25, 5.0, "",
+                    "error: no PING reply from servo id 3\n", events,
+                )
+                self.assertFalse(all(passed for passed, _ in checks), checks)
+
+    def test_fault_requires_error_exit_and_matching_diagnostic(self):
+        scenario = fault_check.SCENARIOS[0]
+        for code, stderr in (
+            (-11, "error: no PING reply from servo id 3\n"),
+            (1, "warning: no PING reply from servo id 3\nerror: unrelated\n"),
+        ):
+            with self.subTest(code=code):
+                checks = fault_check.evaluate(
+                    scenario, code, 0.25, 5.0, "", stderr,
+                    self.make_startup_events(servo_id=3),
+                )
+                self.assertFalse(all(passed for passed, _ in checks), checks)
+
     def test_mid_run_fault_requires_no_late_sync_write_and_torque_off(self):
         scenario = fault_check.Scenario(
             code="F7",
@@ -312,6 +340,23 @@ class FaultCheckGraderTest(unittest.TestCase):
         )
         self.assertFalse(all(passed for passed, _ in bad))
 
+        for events in (
+            base_events[1:] + torque_offs,
+            base_events + torque_offs + [
+                {"event": "instruction", "request": 9, "name": "WRITE",
+                 "packet_id": 1, "ids": [1], "params": [40, 1]},
+            ],
+            base_events + torque_offs + [
+                {"event": "instruction", "request": 9, "name": "WRITE",
+                 "packet_id": 1, "ids": [1], "params": [41, 20, 0, 8]},
+            ],
+        ):
+            checks = fault_check.evaluate(
+                scenario, 1, 0.3, 5.0, "", "error: missing reply from servo id 5\n",
+                events,
+            )
+            self.assertFalse(all(passed for passed, _ in checks), checks)
+
     def test_fault_check_rejects_invalid_timeout_before_launch(self):
         for bad_timeout in ("0", "-1", "nan", "inf"):
             with self.subTest(timeout=bad_timeout):
@@ -327,6 +372,29 @@ class FaultCheckGraderTest(unittest.TestCase):
                 self.assertIn("--timeout must be a positive finite number",
                               stderr.getvalue())
                 run_mock.assert_not_called()
+
+
+class FaultCheckRelayTest(unittest.TestCase):
+    def test_short_timeout_caps_relay_waits(self):
+        for pending in (False, True):
+            with self.subTest(pending=pending):
+                clock = 0.0
+
+                def select_wait(readable, writable, exceptional, timeout):
+                    nonlocal clock
+                    if pending and readable:
+                        return [readable[0]], [], []
+                    clock += timeout
+                    return [], [], []
+
+                product = mock.Mock()
+                product.poll.return_value = None
+                with mock.patch.object(pty_check.time, "monotonic", lambda: clock), \
+                        mock.patch.object(pty_check.select, "select", select_wait), \
+                        mock.patch.object(pty_check.os, "read", return_value=b"x"):
+                    with self.assertRaises(TimeoutError):
+                        pty_check.relay(product, {1: 2}, timeout=0.01)
+                self.assertAlmostEqual(clock, 0.01)
 
 
 if __name__ == "__main__":
