@@ -414,6 +414,26 @@ def _run_session_f(prompter, record):
     _ask_notes(prompter, f, "F のメモ (任意)", prompted)
 
 
+def prompt_preconditions(
+    prompter,
+    record,
+    *,
+    heading="\n[2/9] 事前条件 (docs/esp32cam_acceptance.md Preconditions)",
+):
+    pre = record["preconditions"]
+    pre_specs = (
+        ("own_regulated_5v_supply", "カメラ専用の安定化 5.0V 電源で給電しているか (サーボ電源は不可)", _parse_bool, YN),
+        ("firmware_flashed", "firmware/esp32cam/ を書き込み済みか", _parse_bool, YN),
+        ("host_and_camera_same_wifi", "ホストとカメラが同じ Wi-Fi にいるか", _parse_bool, YN),
+        ("board_in_printed_case_on_pan_tilt_holder", "ボードを印刷ケースに入れパンチルトホルダーに載せたか", _parse_bool, YN),
+        ("asymmetric_marker_placed", "非対称マーカー (角を欠いたカード等) をシーンに置いたか", _parse_bool, YN),
+        ("expected_framesize", "想定フレームサイズ", _parse_framesize, FRAMESIZE_HINT),
+    )
+    if _needs(pre, pre_specs):
+        prompter.say(heading)
+    return _ask_group(prompter, pre, pre_specs)
+
+
 def _run_prompts(prompter, record, *, resume, today_str):
     session = record["session"]
     session_specs = (
@@ -431,17 +451,7 @@ def _run_prompts(prompter, record, *, resume, today_str):
     prompted |= _ask_group(prompter, session, session_specs)
     _ask_notes(prompter, session, "セッション情報のメモ (任意)", prompted)
 
-    pre = record["preconditions"]
-    pre_specs = (
-        ("own_regulated_5v_supply", "カメラ専用の安定化 5.0V 電源で給電しているか (サーボ電源は不可)", _parse_bool, YN),
-        ("firmware_flashed", "firmware/esp32cam/ を書き込み済みか", _parse_bool, YN),
-        ("host_and_camera_same_wifi", "ホストとカメラが同じ Wi-Fi にいるか", _parse_bool, YN),
-        ("board_in_printed_case_on_pan_tilt_holder", "ボードを印刷ケースに入れパンチルトホルダーに載せたか", _parse_bool, YN),
-        ("asymmetric_marker_placed", "非対称マーカー (角を欠いたカード等) をシーンに置いたか", _parse_bool, YN),
-    )
-    if _needs(pre, pre_specs):
-        prompter.say("\n[2/9] 事前条件 (docs/esp32cam_acceptance.md Preconditions)")
-    _ask_group(prompter, pre, pre_specs)
+    prompt_preconditions(prompter, record)
 
     _run_session_a(prompter, record)
     _run_session_b(prompter, record)
