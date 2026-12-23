@@ -74,7 +74,8 @@ def evaluate_scene(binary, scene):
             detail = process.stderr.strip() or process.stdout.strip()
             raise ValueError(f"color_sort exited with status {process.returncode}: {detail}")
         return match_errors(truth, parse_detections(process.stdout))
-    except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired) as error:
+    except (OSError, ValueError, TypeError, KeyError, OverflowError,
+            subprocess.TimeoutExpired) as error:
         raise ValueError(f"{scene}: {error}") from error
 
 
@@ -97,6 +98,17 @@ def evaluate_set(binary, directory):
     }
 
 
+def failed_criteria(clean):
+    """Names of the pre-registered clean criteria that the metrics miss."""
+    median, p95 = clean["median_error_mm"], clean["p95_error_mm"]
+    checks = (
+        ("detection_rate", clean["detection_rate"] >= 0.95),
+        ("median_error_mm", median is not None and median <= 2.0),
+        ("p95_error_mm", p95 is not None and p95 <= 5.0),
+    )
+    return [name for name, ok in checks if not ok]
+
+
 def summarize(report):
     def mm(value):
         return "n/a" if value is None else f"{value:.3f} mm"
@@ -114,26 +126,36 @@ def summarize(report):
 
 
 def is_harness_output(path):
-    if not stat.S_ISREG(path.lstat().st_mode):
-        return False
-    content = path.read_text(encoding="utf-8")
-    if path.name == "report.json":
-        report = json.loads(content)
-        return (
-            isinstance(report, dict)
-            and {"clean", "degraded"} <= report.keys()
-            and report.get("clean_verdict") in ("PASS", "FAIL")
-        )
-    lines = content.splitlines()
+    return is_output(path, "report.json", is_report, is_summary)
+
+
+def is_report(report):
+    return (
+        isinstance(report, dict)
+        and {"clean", "degraded"} <= report.keys()
+        and report.get("clean_verdict") in ("PASS", "FAIL")
+    )
+
+
+def is_summary(lines):
     return bool(lines) and lines[-1] in (VERDICT_LINE.format("PASS"), VERDICT_LINE.format("FAIL"))
 
 
-def clear_stale_reports(paths):
+def is_output(path, report_name, is_report_content, is_summary_lines):
+    if not stat.S_ISREG(path.lstat().st_mode):
+        return False
+    content = path.read_text(encoding="utf-8")
+    if path.name == report_name:
+        return is_report_content(json.loads(content))
+    return is_summary_lines(content.splitlines())
+
+
+def clear_stale_reports(paths, recognize=is_harness_output):
     # A blocked path must not prevent cleanup of the other verdict file.
     errors = []
     for path in paths:
         try:
-            if not is_harness_output(path):
+            if not recognize(path):
                 raise ValueError("existing path is not a harness report")
             path.unlink()
         except FileNotFoundError:
@@ -153,6 +175,14 @@ def write_reports(outputs):
         cleanup.pop_all()
 
 
+def resolve_binary(path):
+    try:
+        return path.resolve()
+    except RuntimeError as error:
+        # Python versions before 3.13 raise RuntimeError on symlink loops.
+        raise ValueError(str(error)) from error
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path, help="Path to the built color_sort binary")
@@ -163,14 +193,10 @@ def main():
         report_path = args.scenes / "report.json"
         summary_path = args.scenes / "summary.txt"
         clear_stale_reports((report_path, summary_path))
-        binary = args.binary.resolve()
+        binary = resolve_binary(args.binary)
         report = {name: evaluate_set(binary, args.scenes / name) for name in ("clean", "degraded")}
         clean = report["clean"]
-        passed = (
-            clean["detection_rate"] >= 0.95
-            and clean["median_error_mm"] <= 2.0
-            and clean["p95_error_mm"] <= 5.0
-        )
+        passed = not failed_criteria(clean)
         report["clean_verdict"] = "PASS" if passed else "FAIL"
         summary = summarize(report)
         write_reports(((report_path, json.dumps(report, indent=2) + "\n"), (summary_path, summary)))
