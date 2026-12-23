@@ -28,12 +28,21 @@ def run_main(batch, evaluate_set):
 
 
 def by_name(results):
-    def evaluate_set(binary, directory):
+    def evaluate_set(binary, directory, scene_results):
         result = results[directory.parent.name][directory.name]
         if isinstance(result, Exception):
             raise result
         return result
     return evaluate_set
+
+
+def fake_color_sort(command, **kwargs):
+    """Every scene detects red only; clean scene_02 crashes."""
+    scene = Path(command[2]).parent
+    if (scene.parent.name, scene.name) == ("clean", "scene_02"):
+        return subprocess.CompletedProcess(command, 1, "", "crashed")
+    stdout = "1 object(s) detected\ndetected: red @ px(1, 1) -> mm(0, 1)\n"
+    return subprocess.CompletedProcess(command, 0, stdout, "")
 
 
 class BatchTest(unittest.TestCase):
@@ -74,11 +83,46 @@ class BatchTest(unittest.TestCase):
                           "p95_error_mm": 2, "error": 1})
         self.assertTrue(stdout.endswith("Batch: 1 PASS, 3 FAIL, 1 ERROR\n"))
 
+    def test_reports_each_scene_and_scene_breakdown(self):
+        truth = json.dumps([{"label": label, "x_mm": 0, "y_mm": 0}
+                            for label in sorted(run_harness.LABELS)])
+        with tempfile.TemporaryDirectory() as tmp:
+            batch = self.make_batch(tmp, ["a"])
+            for kind in ("clean", "degraded"):
+                for number in range(1, 21):
+                    scene = batch / "a" / kind / f"scene_{number:02d}"
+                    scene.mkdir(parents=True)
+                    (scene / "ground_truth.json").write_text(truth)
+            with patch.object(run_harness.subprocess, "run", side_effect=fake_color_sort), \
+                    patch.object(sys, "argv", ["run_batch.py", "/bin/true", tmp]), \
+                    redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(run_batch.main(), 2)
+            report = json.loads((batch / "batch_report.json").read_text())
+
+        entry = report["entries"][0]
+        self.assertEqual(entry["outcome"], "ERROR")
+        self.assertIn("scene_02", entry["error"])
+        missed = ["blue", "green", "yellow"]
+        self.assertEqual(entry["scenes"]["clean"][0], {
+            "scene": "scene_01", "expected_objects": 4, "matched_objects": 1,
+            "missed_labels": missed, "errors_mm": {"red": 1.0}})
+        self.assertIn("crashed", entry["scenes"]["clean"][1]["error"])
+        self.assertEqual(len(entry["scenes"]["clean"]), 20)
+        self.assertEqual(len(entry["scenes"]["degraded"]), 20)
+        self.assertEqual(report["scene_breakdown"]["clean"], {
+            "scenes": 20, "with_missed_objects": 19, "errors": 1,
+            "missed_by_label": {"blue": 19, "green": 19, "red": 0, "yellow": 19}})
+        self.assertEqual(report["scene_breakdown"]["degraded"]["with_missed_objects"], 20)
+        self.assertIn("a/clean/scene_01: 1/4 matched, missed blue, green, yellow\n",
+                      out.getvalue())
+        self.assertIn("a/clean/scene_02: error: ", out.getvalue())
+        self.assertNotIn("a/degraded/scene_01:", out.getvalue())
+
     def test_exit_status(self):
         for clean, expected in ((METRICS, 0), (LOW_RATE, 1)):
             with tempfile.TemporaryDirectory() as tmp:
                 batch = self.make_batch(tmp, ["a", "b"])
-                status, _, _ = run_main(batch, lambda b, d, clean=clean: clean)
+                status, _, _ = run_main(batch, lambda b, d, s, clean=clean: clean)
                 self.assertEqual(status, expected)
 
     def test_matches_single_scene_runner_verdict(self):
@@ -86,16 +130,16 @@ class BatchTest(unittest.TestCase):
             expected = "PASS" if not run_harness.failed_criteria(clean) else "FAIL"
             with tempfile.TemporaryDirectory() as tmp:
                 batch = self.make_batch(tmp, ["a"])
-                run_main(batch, lambda b, d, clean=clean: clean)
+                run_main(batch, lambda b, d, s, clean=clean: clean)
                 entry = json.loads((batch / "batch_report.json").read_text())["entries"][0]
             self.assertEqual(entry["outcome"], expected)
 
     def test_empty_batch_is_an_error_and_removes_stale_reports(self):
         with tempfile.TemporaryDirectory() as tmp:
             batch = Path(tmp)
-            run_main(self.make_batch(tmp, ["a"]), lambda b, d: METRICS)
+            run_main(self.make_batch(tmp, ["a"]), lambda b, d, s: METRICS)
             (batch / "a").rmdir()
-            status, _, stderr = run_main(batch, lambda b, d: METRICS)
+            status, _, stderr = run_main(batch, lambda b, d, s: METRICS)
             self.assertEqual(status, 2)
             self.assertIn("no scene-set", stderr)
             self.assertFalse((batch / "batch_report.json").exists())
@@ -136,7 +180,7 @@ class BatchTest(unittest.TestCase):
             summary = batch / "batch_summary.txt"
             summary.symlink_to(notes)
 
-            status, _, stderr = run_main(batch, lambda b, d: METRICS)
+            status, _, stderr = run_main(batch, lambda b, d, s: METRICS)
 
             self.assertEqual(status, 2)
             self.assertIn(str(report), stderr)
@@ -148,7 +192,7 @@ class BatchTest(unittest.TestCase):
             report.write_text(json.dumps(PASS_REPORT))
             summary.unlink()
             summary.write_text(PASS_SUMMARY)
-            status, _, _ = run_main(batch, lambda b, d: METRICS)
+            status, _, _ = run_main(batch, lambda b, d, s: METRICS)
             self.assertEqual(status, 2)
             self.assertTrue(report.exists())
             self.assertTrue(summary.exists())
@@ -156,8 +200,8 @@ class BatchTest(unittest.TestCase):
     def test_previous_batch_report_is_replaced(self):
         with tempfile.TemporaryDirectory() as tmp:
             batch = self.make_batch(tmp, ["a"])
-            self.assertEqual(run_main(batch, lambda b, d: LOW_RATE)[0], 1)
-            self.assertEqual(run_main(batch, lambda b, d: METRICS)[0], 0)
+            self.assertEqual(run_main(batch, lambda b, d, s: LOW_RATE)[0], 1)
+            self.assertEqual(run_main(batch, lambda b, d, s: METRICS)[0], 0)
             report = json.loads((batch / "batch_report.json").read_text())
             self.assertEqual(report["totals"]["pass"], 1)
             self.assertEqual(report["totals"]["fail"], 0)

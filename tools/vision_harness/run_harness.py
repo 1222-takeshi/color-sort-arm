@@ -73,14 +73,43 @@ def evaluate_scene(binary, scene):
         if process.returncode:
             detail = process.stderr.strip() or process.stdout.strip()
             raise ValueError(f"color_sort exited with status {process.returncode}: {detail}")
-        return match_errors(truth, parse_detections(process.stdout))
+        detections = parse_detections(process.stdout)
+        # Labels are unique per scene, so matching one object at a time is equivalent.
+        return {obj["label"]: next(iter(match_errors([obj], detections)), None) for obj in truth}
     except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired) as error:
         raise ValueError(f"{scene}: {error}") from error
 
 
-def evaluate_set(binary, directory):
+def scene_record(name, matched):
+    return {
+        "scene": name,
+        "expected_objects": len(matched),
+        "matched_objects": sum(error is not None for error in matched.values()),
+        "missed_labels": sorted(label for label, error in matched.items() if error is None),
+        "errors_mm": {label: error for label, error in matched.items() if error is not None},
+    }
+
+
+def evaluate_set(binary, directory, scene_results=None):
+    """Metrics for one set. With scene_results, record every scene before failing."""
     scenes = [directory / f"scene_{number:02d}" for number in range(1, 21)]
-    errors = sorted(error for scene in scenes for error in evaluate_scene(binary, scene))
+    errors = []
+    failures = []
+    for scene in scenes:
+        try:
+            matched = evaluate_scene(binary, scene)
+        except ValueError as error:
+            if scene_results is None:
+                raise
+            failures.append(str(error))
+            scene_results.append({"scene": scene.name, "error": str(error)})
+            continue
+        errors.extend(error for error in matched.values() if error is not None)
+        if scene_results is not None:
+            scene_results.append(scene_record(scene.name, matched))
+    if failures:
+        raise ValueError(f"{len(failures)} scene(s) not graded; first: {failures[0]}")
+    errors.sort()
     expected = len(scenes) * len(LABELS)
     p95 = None
     if errors:

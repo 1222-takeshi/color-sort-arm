@@ -64,7 +64,16 @@ No new criteria are added. Each entry is `PASS` or `FAIL` (its clean verdict)
 or `ERROR` (the set could not be graded; the batch continues). The runner
 writes `batch_report.json` (per-entry metrics, outcome, failed criteria, and
 error text, plus totals and a failure breakdown counting entries per failed
-criterion) and `batch_summary.txt` into the batch directory. Stale batch
+criterion) and `batch_summary.txt` into the batch directory.
+
+The report also lists every scene of both sets under each entry's `scenes`
+(matched objects, missed labels, position errors, or the run error), and
+`scene_breakdown` counts scenes with misses, scene errors, and missed objects
+per label. A scene that cannot be graded makes its entry `ERROR`; the other
+scenes are still graded and listed. The summary lists only clean-set scenes
+with misses or errors. Scenes have no pass/fail verdict of their own.
+
+Stale batch
 reports are removed before grading, and unrelated files at those paths are
 left alone and cause a run error. Exit status is 0 if all entries pass, 1 if
 any fail and none error, or 2 on any error. Entries do not need to be
