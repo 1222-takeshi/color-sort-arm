@@ -47,7 +47,8 @@ merge.
 
 - [x] Bounded detect -> pick -> place cycles via `--cycles`, with a new
   capture request per camera cycle, excluding successfully placed
-  positions from later cycles of the same run
+  positions from later cycles of the same run, and stopping cleanly when
+  a fresh capture has no sortable objects
 - [ ] Detect -> pick -> place loop running continuously on real hardware.
   The arm retreats above the placement spot without parking between
   captures.

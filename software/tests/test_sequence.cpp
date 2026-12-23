@@ -2,7 +2,9 @@
 // RecordingDriver that logs every ArmDriver call in order.
 #include <cmath>
 #include <cstdio>
+#include <iostream>
 #include <limits>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -174,23 +176,174 @@ void testInterrupt() {
   CHECK(d.calls.empty());
 }
 
+class ScopedStreamCapture {
+ public:
+  ScopedStreamCapture()
+      : old_out_(std::cout.rdbuf(out_.rdbuf())),
+        old_err_(std::cerr.rdbuf(err_.rdbuf())) {}
+  ~ScopedStreamCapture() {
+    std::cout.rdbuf(old_out_);
+    std::cerr.rdbuf(old_err_);
+  }
+  std::string out() const { return out_.str(); }
+  std::string err() const { return err_.str(); }
+
+ private:
+  std::ostringstream out_;
+  std::ostringstream err_;
+  std::streambuf* old_out_;
+  std::streambuf* old_err_;
+};
+
 void testCyclesUseFreshDetections() {
   const auto calib = makeCalib();
   const std::vector<std::vector<arm::Detection>> frames = {
       {detectionAt(calib, "red", 170.0, -40.0),
        detectionAt(calib, "blue", 185.0, 25.0)},
-      {},
+      {detectionAt(calib, "green", 150.0, 55.0)},
       {detectionAt(calib, "blue", 185.0, 25.0)}};
   size_t fetched = 0;
   RecordingDriver d;
-  CHECK(arm::runSortingCycles(3, [&] { return frames.at(fetched++); }, calib,
-                              d) == 3);
+  arm::SortingRunReport run_report;
+  CHECK(arm::runSortingCycles(3, [&] { return frames.at(fetched++); }, calib, d,
+                              arm::kDefaultParams, &run_report) == 4);
   CHECK(fetched == 3);
-  CHECK(d.calls.size() == 27);
-  CHECK(isFullSequence(d.calls, 18));
-  // The last cycle picked its own detection, not the first frame's.
-  CHECK(std::fabs(d.calls[18].angles.base - d.calls[9].angles.base) < 1e-9);
-  CHECK(std::fabs(d.calls[18].angles.base - d.calls[0].angles.base) > 1.0);
+  CHECK(run_report.cycles_run == 3);
+  CHECK(run_report.objects_sorted == 4);
+  CHECK(run_report.stop_reason == arm::CycleStopReason::kCycleLimitReached);
+  CHECK(d.calls.size() == 36);
+  CHECK(isFullSequence(d.calls, 27));
+  // The last cycle picked its own detection, not the first frame's red.
+  CHECK(std::fabs(d.calls[27].angles.base - d.calls[9].angles.base) < 1e-9);
+  CHECK(std::fabs(d.calls[27].angles.base - d.calls[0].angles.base) > 1.0);
+}
+
+void testEmptyFirstFrameStopsCleanly() {
+  const auto calib = makeCalib();
+  const std::vector<std::vector<arm::Detection>> frames = {
+      {}, {detectionAt(calib, "red", 170.0, -40.0)}};
+  size_t fetched = 0;
+  RecordingDriver d;
+  arm::SortingRunReport run_report;
+  std::string out;
+  std::string err;
+  {
+    ScopedStreamCapture capture;
+    CHECK(arm::runSortingCycles(3, [&] { return frames.at(fetched++); }, calib,
+                                d, arm::kDefaultParams, &run_report) == 0);
+    out = capture.out();
+    err = capture.err();
+  }
+  CHECK(fetched == 1);
+  CHECK(d.calls.empty());
+  CHECK(run_report.cycles_run == 1);
+  CHECK(run_report.objects_sorted == 0);
+  CHECK(run_report.stop_reason == arm::CycleStopReason::kNoSortableObjects);
+  CHECK(out.find("0 object(s) detected") != std::string::npos);
+  CHECK(out.find("cycle 1: no sortable objects; stopping") !=
+        std::string::npos);
+  CHECK(err.empty());
+
+  // Single-cycle empty capture also stops cleanly with zero motion.
+  size_t single_fetched = 0;
+  RecordingDriver single_driver;
+  arm::SortingRunReport single_report;
+  CHECK(arm::runSortingCycles(
+            1,
+            [&] {
+              ++single_fetched;
+              return std::vector<arm::Detection>();
+            },
+            calib, single_driver, arm::kDefaultParams, &single_report) == 0);
+  CHECK(single_fetched == 1);
+  CHECK(single_driver.calls.empty());
+  CHECK(single_report.cycles_run == 1);
+  CHECK(single_report.objects_sorted == 0);
+  CHECK(single_report.stop_reason == arm::CycleStopReason::kNoSortableObjects);
+}
+
+void testEmptyAfterSomeCyclesStopsCleanly() {
+  const auto calib = makeCalib();
+  const std::vector<std::vector<arm::Detection>> frames = {
+      {detectionAt(calib, "red", 170.0, -40.0)},
+      {detectionAt(calib, "blue", 185.0, 25.0)},
+      {},
+      {detectionAt(calib, "green", 150.0, 55.0)}};
+  size_t fetched = 0;
+  RecordingDriver d;
+  arm::SortingRunReport run_report;
+  std::string out;
+  std::string err;
+  {
+    ScopedStreamCapture capture;
+    CHECK(arm::runSortingCycles(5, [&] { return frames.at(fetched++); }, calib,
+                                d, arm::kDefaultParams, &run_report) == 2);
+    out = capture.out();
+    err = capture.err();
+  }
+  CHECK(fetched == 3);
+  CHECK(d.calls.size() == 18);
+  CHECK(isFullSequence(d.calls, 0));
+  CHECK(isFullSequence(d.calls, 9));
+  CHECK(run_report.cycles_run == 3);
+  CHECK(run_report.objects_sorted == 2);
+  CHECK(run_report.stop_reason == arm::CycleStopReason::kNoSortableObjects);
+  CHECK(out.find("cycle 3: no sortable objects; stopping") !=
+        std::string::npos);
+  CHECK(err.empty());
+}
+
+void testOnlyPlacedOrUnsortableDetectionsStopCleanly() {
+  const auto calib = makeCalib();
+  const auto red_place = arm::placePosition("red");
+  CHECK(red_place.has_value());
+  if (!red_place) return;
+
+  // Cycle 2 sees only the already-placed object: no motion and stop early.
+  const std::vector<std::vector<arm::Detection>> placed_only_frames = {
+      {detectionAt(calib, "red", 170.0, -40.0)},
+      {detectionAt(calib, "red", red_place->first, red_place->second)},
+      {detectionAt(calib, "blue", 185.0, 25.0)}};
+  size_t placed_fetched = 0;
+  RecordingDriver placed_driver;
+  arm::SortingRunReport placed_report;
+  std::string out;
+  std::string err;
+  {
+    ScopedStreamCapture capture;
+    CHECK(arm::runSortingCycles(
+              4, [&] { return placed_only_frames.at(placed_fetched++); }, calib,
+              placed_driver, arm::kDefaultParams, &placed_report) == 1);
+    out = capture.out();
+    err = capture.err();
+  }
+  CHECK(placed_fetched == 2);
+  CHECK(placed_driver.calls.size() == 9);
+  CHECK(placed_report.cycles_run == 2);
+  CHECK(placed_report.objects_sorted == 1);
+  CHECK(placed_report.stop_reason == arm::CycleStopReason::kNoSortableObjects);
+  CHECK(out.find("cycle 2: no sortable objects; stopping") !=
+        std::string::npos);
+  CHECK(err.empty());
+
+  // First frame with only unknown/unreachable objects: no motion and stop.
+  const std::vector<std::vector<arm::Detection>> unsortable_frames = {
+      {detectionAt(calib, "purple", 170.0, -40.0),
+       detectionAt(calib, "red", 600.0, 0.0)},
+      {detectionAt(calib, "blue", 185.0, 25.0)}};
+  size_t unsortable_fetched = 0;
+  RecordingDriver unsortable_driver;
+  arm::SortingRunReport unsortable_report;
+  CHECK(arm::runSortingCycles(
+            3, [&] { return unsortable_frames.at(unsortable_fetched++); },
+            calib, unsortable_driver, arm::kDefaultParams,
+            &unsortable_report) == 0);
+  CHECK(unsortable_fetched == 1);
+  CHECK(unsortable_driver.calls.empty());
+  CHECK(unsortable_report.cycles_run == 1);
+  CHECK(unsortable_report.objects_sorted == 0);
+  CHECK(unsortable_report.stop_reason ==
+        arm::CycleStopReason::kNoSortableObjects);
 }
 
 void testInvalidCycleCount() {
@@ -401,6 +554,9 @@ int main() {
   testCustomArmParams();
   testInterrupt();
   testCyclesUseFreshDetections();
+  testEmptyFirstFrameStopsCleanly();
+  testEmptyAfterSomeCyclesStopsCleanly();
+  testOnlyPlacedOrUnsortableDetectionsStopCleanly();
   testInvalidCycleCount();
   testProviderErrorPropagates();
   testInterruptDuringEmptyFinalCapture();

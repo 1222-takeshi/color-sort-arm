@@ -255,8 +255,9 @@ void printUsage(const char* argv0) {
             << " --camera-url <url> --calibration <file> [options]\n"
             << "  --camera-url fetches one JPEG from http://host[:port]/path;\n"
             << "  it cannot be combined with --image.\n"
-            << "  --cycles <n> captures and sorts n times (positive integer,\n"
-            << "  default 1); values above 1 require --camera-url.\n"
+            << "  --cycles <n> captures and sorts up to n times (positive integer,\n"
+            << "  default 1); stops cleanly when a capture has no sortable objects.\n"
+            << "  Values above 1 require --camera-url.\n"
             << "  --hsv-ranges <file> loads measured HSV JSON for image or camera.\n"
             << "  --arm-calibration <file> loads arm geometry and servo JSON.\n"
             << "  In stub mode it affects IK and validates servo settings,\n"
@@ -412,6 +413,7 @@ int main(int argc, char** argv) {
   std::unique_ptr<arm::ByteTransport> transport;
   std::unique_ptr<arm::ArmDriver> driver;
   int done = 0;
+  arm::SortingRunReport report;
   try {
     if (port.empty()) {
       driver = std::make_unique<arm::StubArmDriver>();
@@ -427,7 +429,8 @@ int main(int argc, char** argv) {
     driver->connect();
     const auto& params =
         arm_calibration ? arm_calibration->arm_params : arm::kDefaultParams;
-    done = arm::runSortingCycles(cycles, provider, calib, *driver, params);
+    done = arm::runSortingCycles(cycles, provider, calib, *driver, params,
+                                 &report);
     driver->disconnect();
   } catch (const arm::InterruptedError&) {
     // Ctrl-C: torque off if possible, then exit 130.
@@ -453,6 +456,12 @@ int main(int argc, char** argv) {
     std::cerr << "error: " << e.what() << "\n";
     return 1;
   }
-  std::cout << "sorting complete: " << done << " object(s)\n";
+  if (report.stop_reason == arm::CycleStopReason::kNoSortableObjects) {
+    std::cout << "sorting complete: " << done
+              << " object(s) (stopped after cycle " << report.cycles_run
+              << ": no sortable objects)\n";
+  } else {
+    std::cout << "sorting complete: " << done << " object(s)\n";
+  }
   return 0;
 }

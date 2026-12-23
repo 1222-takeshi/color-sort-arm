@@ -57,20 +57,22 @@ void recordPlacedTarget(std::vector<PlacedTarget>& placed,
 // Move the tip to a position (tool pointing straight down).
 // Treat invalid IK input as an unreachable target for the sequence.
 void moveTo(ArmDriver& driver, double x, double y, double z,
-            const ArmParams& params) {
+            const ArmParams& params, bool* motion_started = nullptr) {
   JointAngles angles;
   try {
     angles = solveIk(x, y, z, kToolDown, ElbowMode::kUp, params);
   } catch (const std::invalid_argument& e) {
     throw UnreachableError(e.what());
   }
+  if (motion_started) *motion_started = true;
   driver.moveJoints(angles);
 }
 
 bool pickAndPlaceImpl(ArmDriver& driver, const std::string& label,
                       const std::pair<double, double>& world_xy,
                       const ArmParams& params,
-                      std::pair<double, double>* placed_xy) {
+                      std::pair<double, double>* placed_xy,
+                      bool* motion_started) {
   const auto it = placePoses().find(label);
   if (it == placePoses().end()) {
     std::cerr << "warning: no placement spot defined for color: " << label
@@ -82,18 +84,20 @@ bool pickAndPlaceImpl(ArmDriver& driver, const std::string& label,
   const auto& place = it->second;
   try {
     // Pick: above -> open -> descend -> grasp -> lift.
-    moveTo(driver, x, y, kGraspZ + kApproachLift, params);
+    moveTo(driver, x, y, kGraspZ + kApproachLift, params, motion_started);
     driver.setGripper(1.0);
-    moveTo(driver, x, y, kGraspZ, params);
+    moveTo(driver, x, y, kGraspZ, params, motion_started);
     driver.setGripper(0.0);
-    moveTo(driver, x, y, kGraspZ + kApproachLift, params);
+    moveTo(driver, x, y, kGraspZ + kApproachLift, params, motion_started);
     // Step boundary between the pick and place phases.
     if (interruptRequested()) throw InterruptedError();
     // Place: above the spot -> descend -> release -> retreat.
-    moveTo(driver, place[0], place[1], place[2] + kApproachLift, params);
-    moveTo(driver, place[0], place[1], place[2], params);
+    moveTo(driver, place[0], place[1], place[2] + kApproachLift, params,
+           motion_started);
+    moveTo(driver, place[0], place[1], place[2], params, motion_started);
     driver.setGripper(1.0);
-    moveTo(driver, place[0], place[1], place[2] + kApproachLift, params);
+    moveTo(driver, place[0], place[1], place[2] + kApproachLift, params,
+           motion_started);
   } catch (const UnreachableError& e) {
     std::cerr << "warning: unreachable, skipping (" << label << " @ " << x
               << ", " << y << "): " << e.what() << "\n";
@@ -105,13 +109,18 @@ bool pickAndPlaceImpl(ArmDriver& driver, const std::string& label,
   return true;
 }
 
-int runSortingWithPlaced(const std::vector<Detection>& detections,
-                         const PlaneCalibration& calib, ArmDriver& driver,
-                         const ArmParams& params,
-                         const std::vector<PlacedTarget>& excluded_placed,
-                         std::vector<PlacedTarget>* newly_placed) {
-  std::cout << detections.size() << " object(s) detected\n";
+struct CycleOutcome {
   int done = 0;
+  bool had_sortable = false;
+};
+
+CycleOutcome runSortingWithPlaced(
+    const std::vector<Detection>& detections, const PlaneCalibration& calib,
+    ArmDriver& driver, const ArmParams& params,
+    const std::vector<PlacedTarget>& excluded_placed,
+    std::vector<PlacedTarget>* newly_placed) {
+  std::cout << detections.size() << " object(s) detected\n";
+  CycleOutcome outcome;
   for (const Detection& det : detections) {
     if (interruptRequested()) throw InterruptedError();
     std::pair<double, double> world_xy;
@@ -131,12 +140,16 @@ int runSortingWithPlaced(const std::vector<Detection>& detections,
       continue;
     }
     std::pair<double, double> placed_xy;
-    if (pickAndPlaceImpl(driver, det.label, world_xy, params, &placed_xy)) {
-      ++done;
+    bool motion_started = false;
+    const bool placed = pickAndPlaceImpl(driver, det.label, world_xy, params,
+                                         &placed_xy, &motion_started);
+    if (placed || motion_started) outcome.had_sortable = true;
+    if (placed) {
+      ++outcome.done;
       if (newly_placed) recordPlacedTarget(*newly_placed, det.label, placed_xy);
     }
   }
-  return done;
+  return outcome;
 }
 
 }  // namespace
@@ -153,7 +166,7 @@ std::optional<std::pair<double, double>> placePosition(
 bool pickAndPlace(ArmDriver& driver, const std::string& label,
                   const std::pair<double, double>& world_xy,
                   const ArmParams& params) {
-  return pickAndPlaceImpl(driver, label, world_xy, params, nullptr);
+  return pickAndPlaceImpl(driver, label, world_xy, params, nullptr, nullptr);
 }
 
 // Run the sorting for one set of detections; returns the number of
@@ -161,27 +174,37 @@ bool pickAndPlace(ArmDriver& driver, const std::string& label,
 int runSorting(const std::vector<Detection>& detections,
                const PlaneCalibration& calib, ArmDriver& driver,
                const ArmParams& params) {
-  return runSortingWithPlaced(detections, calib, driver, params, {}, nullptr);
+  return runSortingWithPlaced(detections, calib, driver, params, {}, nullptr)
+      .done;
 }
 
 int runSortingCycles(int cycles, const DetectionProvider& provider,
                      const PlaneCalibration& calib, ArmDriver& driver,
-                     const ArmParams& params) {
+                     const ArmParams& params, SortingRunReport* report) {
   if (cycles <= 0) throw std::invalid_argument("cycles must be positive");
-  int done = 0;
+  SortingRunReport result;
   std::vector<PlacedTarget> excluded_placed;
   for (int i = 0; i < cycles; ++i) {
     if (interruptRequested()) throw InterruptedError();
     const auto detections = provider();
     if (interruptRequested()) throw InterruptedError();
+    ++result.cycles_run;
     std::vector<PlacedTarget> newly_placed;
-    done += runSortingWithPlaced(detections, calib, driver, params,
-                                 excluded_placed, &newly_placed);
+    const CycleOutcome outcome = runSortingWithPlaced(
+        detections, calib, driver, params, excluded_placed, &newly_placed);
+    result.objects_sorted += outcome.done;
     for (const PlacedTarget& target : newly_placed) {
       recordPlacedTarget(excluded_placed, target.label, target.world_xy);
     }
+    if (!outcome.had_sortable) {
+      result.stop_reason = CycleStopReason::kNoSortableObjects;
+      std::cout << "cycle " << result.cycles_run
+                << ": no sortable objects; stopping\n";
+      break;
+    }
   }
-  return done;
+  if (report) *report = result;
+  return result.objects_sorted;
 }
 
 }  // namespace arm

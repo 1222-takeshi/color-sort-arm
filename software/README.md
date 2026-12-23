@@ -87,15 +87,18 @@ each fetch. Blocking name resolution can outlast the deadline, which
 is set before resolution starts. Image decoding happens after the fetch.
 `--camera-url` and `--image` are mutually exclusive.
 
-`--cycles <n>` (default 1) repeats capture, detection and sorting `n`
-times, fetching a new frame each time with no added delay; the reported
-count is the total over all cycles. Values above 1 require
+`--cycles <n>` (default 1) repeats capture, detection and sorting up to
+`n` times, fetching a new frame each time with no added delay; the
+reported count is the total over all cycles. Values above 1 require
 `--camera-url`. A failed fetch ends the run, and with `--port` torque-off
 is attempted. After a successful place, detections of that color within
 20 mm of its placement spot are excluded in later cycles of the same run,
 so already-placed objects remaining in view are not re-targeted while
-fresh targets elsewhere still run. The sequence retreats above the
-placement spot and has no park move between captures.
+fresh targets elsewhere still run. When a fresh capture has no sortable
+objects (an empty scene or only already-placed or unsortable detections),
+the loop stops cleanly with no motion for that cycle and exits 0. The
+sequence retreats above the placement spot and has no park move between
+captures.
 
 `--calibration` takes the plain-text plane mapping written by
 `PlaneCalibration::save` in `core/calibration.cpp`.

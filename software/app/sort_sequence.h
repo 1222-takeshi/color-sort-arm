@@ -45,14 +45,32 @@ int runSorting(const std::vector<Detection>& detections,
 // Returns the detections currently in view.
 using DetectionProvider = std::function<std::vector<Detection>()>;
 
-// Run a fixed number of cycles, each sorting a new set of detections from
+// Why a bounded runSortingCycles() call stopped.
+enum class CycleStopReason {
+  kCycleLimitReached,
+  kNoSortableObjects,
+};
+
+// Summary reported by runSortingCycles() on normal return.
+struct SortingRunReport {
+  int cycles_run = 0;
+  int objects_sorted = 0;
+  CycleStopReason stop_reason = CycleStopReason::kCycleLimitReached;
+};
+
+// Run up to `cycles` cycles, each sorting a fresh set of detections from
 // the provider; returns the total number of objects processed. After a
 // successful place, detections of that color within
 // kPlacedExclusionRadiusMm of its placement spot are excluded in later
-// cycles of the same run. Throws std::invalid_argument if cycles <= 0,
-// InterruptedError, and whatever the provider throws.
+// cycles of the same run. When a fresh capture has no sortable objects
+// (an empty scene, or only already-placed, unknown, invalid, or
+// immediately unreachable detections), the loop stops cleanly with no
+// motion for that cycle instead of continuing or failing. If `report` is
+// non-null, it is populated on normal return. Throws std::invalid_argument
+// if cycles <= 0, InterruptedError, and whatever the provider throws.
 int runSortingCycles(int cycles, const DetectionProvider& provider,
                      const PlaneCalibration& calib, ArmDriver& driver,
-                     const ArmParams& params = kDefaultParams);
+                     const ArmParams& params = kDefaultParams,
+                     SortingRunReport* report = nullptr);
 
 }  // namespace arm
