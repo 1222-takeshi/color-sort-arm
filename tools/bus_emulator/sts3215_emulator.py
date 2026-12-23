@@ -22,6 +22,9 @@ PRESENT_POSITION = 56
 STEPS_PER_SECOND = 600
 INSTRUCTIONS = {1: "PING", 2: "READ", 3: "WRITE", 0x82: "SYNC_READ",
                 0x83: "SYNC_WRITE"}
+FAULT_KINDS = ("no-response", "garbled-reply")
+GARBLE_MODES = ("bad-checksum", "truncated", "garbage")
+REPLY_INSTRUCTIONS = ("PING", "READ", "SYNC_READ")
 
 
 def checksum(data):
@@ -98,13 +101,55 @@ def write_all(fd, data):
         data = data[os.write(fd, data):]
 
 
+class FaultInjector:
+    def __init__(self, kind=None, ids=None, instructions=None, after=0,
+                 garble_mode="bad-checksum"):
+        if kind is not None and kind not in FAULT_KINDS:
+            raise ValueError(f"unknown fault kind: {kind}")
+        if garble_mode not in GARBLE_MODES:
+            raise ValueError(f"unknown garble mode: {garble_mode}")
+        if after < 0:
+            raise ValueError("fault after must be non-negative")
+        self.kind = kind
+        self.ids = set(SERVO_IDS) if ids is None else set(ids)
+        self.instructions = (set(REPLY_INSTRUCTIONS) if instructions is None
+                             else set(instructions))
+        self.after = after
+        self.garble_mode = garble_mode
+        self.matched = 0
+        self._active_request = None
+
+    def begin_instruction(self, request, name, target_ids):
+        if self.kind is None or name not in self.instructions:
+            return
+        if any(servo_id in self.ids and servo_id in SERVO_IDS
+               for servo_id in target_ids):
+            self.matched += 1
+            if self.matched > self.after:
+                self._active_request = request
+
+    def should_fault(self, request, name, servo_id):
+        return (self.kind is not None
+                and self._active_request == request
+                and name in self.instructions
+                and servo_id in self.ids)
+
+    def garble(self, frame):
+        if self.garble_mode == "bad-checksum":
+            return frame[:-1] + bytes((frame[-1] ^ 0xFF,))
+        if self.garble_mode == "truncated":
+            return frame[:max(1, len(frame) // 2)]
+        return bytes(((i * 37 + 0x55) & 0x7F) for i in range(len(frame)))
+
+
 class Bus:
-    def __init__(self, fd, log, settle_before_torque_off=False):
+    def __init__(self, fd, log, settle_before_torque_off=False, fault=None):
         self.fd = fd
         self.log = log
         self.servos = {servo_id: Servo() for servo_id in SERVO_IDS}
         self.sequence = 0
         self.settle_before_torque_off = settle_before_torque_off
+        self.fault = fault if fault is not None else FaultInjector()
 
     def write(self, servo, address, data, now):
         torque_offset = TORQUE_ENABLE - address
@@ -131,7 +176,17 @@ class Bus:
 
     def reply(self, name, servo_id, data=b""):
         body = bytes((servo_id, len(data) + 2, 0)) + data
-        write_all(self.fd, HEADER + body + bytes((checksum(body),)))
+        frame = HEADER + body + bytes((checksum(body),))
+        if self.fault.should_fault(self.sequence, name, servo_id):
+            if self.fault.kind == "no-response":
+                self.record("fault", fault="no-response", name=name, ids=[servo_id])
+                return
+            corrupt = self.fault.garble(frame)
+            write_all(self.fd, corrupt)
+            self.record("fault", fault="garbled-reply", mode=self.fault.garble_mode,
+                        name=name, ids=[servo_id], raw=list(corrupt))
+            return
+        write_all(self.fd, frame)
         self.record("reply", name=name, ids=[servo_id], error=0, data=list(data))
 
     def handle(self, servo_id, opcode, params):
@@ -147,6 +202,7 @@ class Bus:
 
         now = time.monotonic()
         if name == "PING" and not params and servo_id in self.servos:
+            self.fault.begin_instruction(self.sequence, name, [servo_id])
             self.reply(name, servo_id)
         elif name == "WRITE" and len(params) >= 2:
             for target in ids:
@@ -155,13 +211,15 @@ class Bus:
         elif name == "READ" and len(params) == 2 and servo_id in self.servos:
             address, size = params
             if size <= 253:
+                self.fault.begin_instruction(self.sequence, name, [servo_id])
                 self.reply(name, servo_id, self.servos[servo_id].read(address, size, now))
         elif name == "SYNC_READ" and servo_id == BROADCAST and len(params) >= 2:
             address, size = params[:2]
             if size <= 253:
-                for target in ids:
-                    if target in self.servos:
-                        self.reply(name, target, self.servos[target].read(address, size, now))
+                targets = [target for target in ids if target in self.servos]
+                self.fault.begin_instruction(self.sequence, name, targets)
+                for target in targets:
+                    self.reply(name, target, self.servos[target].read(address, size, now))
         elif name == "SYNC_WRITE" and servo_id == BROADCAST and len(params) >= 2:
             address, size = params[:2]
             stride = size + 1
@@ -172,7 +230,7 @@ class Bus:
                         self.servos[target].write(address, params[offset + 1:offset + stride], now)
 
 
-def run(fd, baud, log, settle_before_torque_off=False):
+def run(fd, baud, log, settle_before_torque_off=False, fault=None):
     tty.setraw(fd)
     settings = termios.tcgetattr(fd)
     settings[2] |= termios.CLOCAL | termios.CREAD
@@ -190,7 +248,7 @@ def run(fd, baud, log, settle_before_torque_off=False):
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     parser = StreamParser()
-    bus = Bus(fd, log, settle_before_torque_off)
+    bus = Bus(fd, log, settle_before_torque_off, fault=fault)
     bus.record("ready")
     while True:
         readable, _, _ = select.select([fd], [], [], 0 if stopping else 0.1)
@@ -206,7 +264,7 @@ def run(fd, baud, log, settle_before_torque_off=False):
     return bus
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", required=True)
     parser.add_argument("--baud", type=int, default=1000000)
@@ -214,7 +272,28 @@ def main():
     parser.add_argument("--state-out", help="write final servo positions as JSON on shutdown")
     parser.add_argument("--settle-before-torque-off", action="store_true",
                         help="allow powered motion to finish before applying torque-off")
-    args = parser.parse_args()
+    parser.add_argument("--fault", choices=FAULT_KINDS,
+                        help="inject a bus fault on matching replies")
+    parser.add_argument("--garble-mode", choices=GARBLE_MODES,
+                        help="corruption mode for --fault garbled-reply (default: bad-checksum)")
+    parser.add_argument("--fault-id", type=int, action="append", choices=SERVO_IDS,
+                        help="limit fault injection to servo ID (repeatable; default: all)")
+    parser.add_argument("--fault-instruction", action="append", choices=REPLY_INSTRUCTIONS,
+                        help="limit fault injection to instruction (repeatable; default: all)")
+    parser.add_argument("--fault-after", type=int, default=0,
+                        help="answer this many matching instructions normally before faulting")
+    args = parser.parse_args(argv)
+    if args.fault_after < 0:
+        parser.error("--fault-after must be non-negative")
+    if args.garble_mode is not None and args.fault != "garbled-reply":
+        parser.error("--garble-mode requires --fault garbled-reply")
+    if args.fault is None and (args.fault_id or args.fault_instruction or args.fault_after):
+        parser.error("--fault-id, --fault-instruction, and --fault-after require --fault")
+    return args
+
+
+def main():
+    args = parse_args()
     baud = getattr(termios, f"B{args.baud}", None)
     if baud is None:
         # Some platforms (e.g. macOS) have no termios constant for
@@ -223,11 +302,18 @@ def main():
         print(f"warning: no termios constant for baud {args.baud} on "
               "this platform; leaving the port rate unchanged",
               file=sys.stderr)
+    fault = FaultInjector(
+        kind=args.fault,
+        ids=args.fault_id,
+        instructions=args.fault_instruction,
+        after=args.fault_after,
+        garble_mode=args.garble_mode or "bad-checksum",
+    )
     log = open(args.log, "w", encoding="utf-8") if args.log else nullcontext(sys.stdout)
     with log as output:
         fd = os.open(args.port, os.O_RDWR | os.O_NOCTTY)
         try:
-            bus = run(fd, baud, output, args.settle_before_torque_off)
+            bus = run(fd, baud, output, args.settle_before_torque_off, fault=fault)
             if args.state_out:
                 with open(args.state_out, "w", encoding="utf-8") as state:
                     json.dump(bus.final_state(), state)

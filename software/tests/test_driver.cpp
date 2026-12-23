@@ -58,6 +58,8 @@ class FakeTransport : public arm::ByteTransport {
   std::vector<uint8_t> written;
   std::map<int, int> positions;  // id -> present position steps
   std::set<int> silent;
+  enum class GarbleMode { kNone, kBadChecksum, kTruncated, kGarbage };
+  std::map<int, GarbleMode> garble;
   std::vector<uint8_t> feedback_ids;
   std::map<int, uint8_t> feedback_errors;
   size_t read_chunk_size = std::numeric_limits<size_t>::max();
@@ -89,12 +91,30 @@ class FakeTransport : public arm::ByteTransport {
 
  private:
   std::vector<uint8_t> pending_;
+  void sendReply(uint8_t id, const std::vector<uint8_t>& pkt) {
+    const auto it = garble.find(id);
+    if (it == garble.end() || it->second == GarbleMode::kNone) {
+      reply(pkt);
+      return;
+    }
+    std::vector<uint8_t> corrupt = pkt;
+    if (it->second == GarbleMode::kBadChecksum) {
+      corrupt.back() ^= 0xFF;
+    } else if (it->second == GarbleMode::kTruncated) {
+      corrupt.resize(std::max<size_t>(1, corrupt.size() / 2));
+    } else if (it->second == GarbleMode::kGarbage) {
+      for (size_t i = 0; i < corrupt.size(); ++i) {
+        corrupt[i] = static_cast<uint8_t>((i * 37 + 0x55) & 0x7F);
+      }
+    }
+    reply(corrupt);
+  }
   void handle(const std::vector<uint8_t>& pkt) {
     if (pkt.size() < 5) return;
     const uint8_t id = pkt[2];
     const uint8_t inst = pkt[4];
     if (inst == sts::kInstPing && !silent.count(id)) {
-      reply(statusPacket(id, {}));
+      sendReply(id, statusPacket(id, {}));
     } else if (inst == sts::kInstWrite && pkt.size() >= 7 &&
                pkt[5] == sts::kRegTorqueEnable) {
       torque_writes.push_back({id, pkt[6]});
@@ -122,7 +142,7 @@ class FakeTransport : public arm::ByteTransport {
         sts::encodeU16(static_cast<uint16_t>(positions[sid]), le);
         params[0] = le[0];
         params[1] = le[1];
-        reply(statusPacket(sid, params, feedback_errors[sid]));
+        sendReply(sid, statusPacket(sid, params, feedback_errors[sid]));
       }
     }
   }
@@ -784,6 +804,86 @@ void testGripperEndpointsStallAndDirection() {
     }
   }
 }
+void testNoResponseAndGarbledFaultsFailSafely() {
+  using Mode = FakeTransport::GarbleMode;
+  constexpr int kLongMoveTimeout = 3000;
+  constexpr int kBoundedReadMs = 1000;
+
+  // Startup PING faults: no torque-enable, no SYNC_WRITE, bounded timeout.
+  for (const Mode mode :
+       {Mode::kNone, Mode::kBadChecksum, Mode::kTruncated, Mode::kGarbage}) {
+    FakeTransport bus = makeBus();
+    if (mode == Mode::kNone) {
+      bus.silent.insert(3);
+    } else {
+      bus.garble[3] = mode;
+    }
+    arm::Sts3215ArmDriver driver(bus, kTol, kLongMoveTimeout, kPoll);
+    const auto start = std::chrono::steady_clock::now();
+    const std::string err = errorOf([&] { driver.connect(); });
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::steady_clock::now() - start)
+                             .count();
+    CHECK(contains(err, "no PING reply from servo id 3"));
+    CHECK(elapsed < kBoundedReadMs);
+    CHECK(bus.torque_writes.empty());
+    CHECK(lastSyncGoals(bus.written).empty());
+    bus.written.clear();
+    CHECK(contains(errorOf([&] { driver.moveJoints(arm::JointAngles{}); }),
+                   "not connected"));
+    CHECK(bus.written.empty());
+  }
+
+  // Pre-motion read fault in setGripper: no torque-enable and no SYNC_WRITE.
+  for (const Mode mode :
+       {Mode::kNone, Mode::kBadChecksum, Mode::kTruncated, Mode::kGarbage}) {
+    FakeTransport bus = makeBus();
+    arm::Sts3215ArmDriver driver(bus, kTol, kLongMoveTimeout, kPoll);
+    driver.connect();
+    bus.written.clear();
+    if (mode == Mode::kNone) {
+      bus.silent.insert(6);
+    } else {
+      bus.garble[6] = mode;
+    }
+    const auto start = std::chrono::steady_clock::now();
+    const std::string err = errorOf([&] { driver.setGripper(1.0); });
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::steady_clock::now() - start)
+                             .count();
+    CHECK(contains(err, "missing reply from servo id 6"));
+    CHECK(elapsed < kBoundedReadMs);
+    CHECK(bus.torque_writes.empty());
+    CHECK(lastSyncGoals(bus.written).empty());
+  }
+
+  // Mid-move arrival-poll fault: aborts within bounded read timeout (not move
+  // timeout), commands no further motion, and disconnect disables all torque.
+  for (const Mode mode : {Mode::kNone, Mode::kBadChecksum, Mode::kGarbage}) {
+    FakeTransport bus = makeBus();
+    arm::Sts3215ArmDriver driver(bus, kTol, kLongMoveTimeout, kPoll);
+    driver.connect();
+    if (mode == Mode::kNone) {
+      bus.silent.insert(5);
+    } else {
+      bus.garble[5] = mode;
+    }
+    const auto start = std::chrono::steady_clock::now();
+    const std::string err =
+        errorOf([&] { driver.moveJoints(arm::JointAngles{10, 0, 0, 0}); });
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::steady_clock::now() - start)
+                             .count();
+    CHECK(contains(err, "missing reply from servo id 5"));
+    CHECK(elapsed < kBoundedReadMs);
+    CHECK(onlyReadsAfterSyncWrite(bus.written));
+    driver.disconnect();
+    CHECK(bus.torque_writes.size() == 12);
+    for (size_t i = 6; i < bus.torque_writes.size(); ++i)
+      CHECK(bus.torque_writes[i].second == 0);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -815,6 +915,7 @@ int main() {
   testGripperEndpointsFeedback();
   testInvalidGripperEndpointsRejected();
   testGripperEndpointsStallAndDirection();
+  testNoResponseAndGarbledFaultsFailSafely();
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   if (g_failures == 0) std::printf("ALL TESTS PASSED\n");
   return g_failures == 0 ? 0 : 1;

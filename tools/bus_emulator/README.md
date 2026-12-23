@@ -9,8 +9,8 @@ each reply to its instruction.
 
 ## Opt-in CTest suite
 
-From the repository root, configure a separate build and run the three
-bus harnesses, their start-up checks, and the PTY argument tests:
+From the repository root, configure a separate build and run the bus
+harnesses, their start-up checks, and unit tests:
 
 ```sh
 cmake -S software -B /tmp/color-sort-bus-build -DENABLE_BUS_HARNESSES=ON
@@ -19,13 +19,13 @@ cmake --build /tmp/color-sort-bus-build
 ```
 
 `ENABLE_BUS_HARNESSES` defaults to `OFF`. The PTY check, SIGINT check,
-and synthetic rehearsal require a native Unix build, PTYs, and Python
-3.8 or newer with its standard library. They use the built `color_sort`
-binary and run one at a time even with parallel CTest. No OpenCV,
-hardware, or network access is needed. Three start-up checks
-(`bus_*_isolated_start`) run each script's `--help` under `python -I`,
-so the scripts also start when their own directory is not on
-`sys.path` (`-I` or `PYTHONSAFEPATH`); they open no PTY.
+fault-injection check, and synthetic rehearsal require a native Unix
+build, PTYs, and Python 3.8 or newer with its standard library. They use
+the built `color_sort` binary and run one at a time even with parallel
+CTest. No OpenCV, hardware, or network access is needed. Four start-up
+checks (`bus_*_isolated_start`) run each script's `--help` under
+`python -I`, so the scripts also start when their own directory is not
+on `sys.path` (`-I` or `PYTHONSAFEPATH`); they open no PTY.
 
 Allow about a minute for the suite on DGX Spark. macOS verification is
 still needed.
@@ -67,6 +67,33 @@ python3 tools/bus_emulator/interrupt_check.py --bin /tmp/color-sort-build/color_
 It sends SIGINT 2 s after `color_sort` starts and grades S1a-S1c, which
 are listed in the script's docstring (registered 2026-12-02; see also
 `docs/stop_behavior.md`).
+
+## Fault-injection check
+
+`sts3215_emulator.py` supports deterministic reply fault injection:
+
+- `--fault {no-response,garbled-reply}` — suppress replies or send
+  corrupted bytes instead of a valid status frame (logged as `"event": "fault"`).
+- `--garble-mode {bad-checksum,truncated,garbage}` — corruption mode for
+  `garbled-reply` (default: `bad-checksum`).
+- `--fault-id ID` — limit faults to one or more servo IDs (repeatable;
+  default: all servos 1–6).
+- `--fault-instruction {PING,READ,SYNC_READ}` — limit faults to specific
+  replying instructions (repeatable; default: all).
+- `--fault-after N` — answer the first `N` matching instructions normally
+  before faulting subsequent ones (default: `0`).
+
+To run the end-to-end fault-injection check against `color_sort`:
+
+```sh
+python3 tools/bus_emulator/fault_check.py --bin /tmp/color-sort-build/color_sort
+```
+
+It exercises startup and mid-run `no-response` and `garbled-reply`
+faults and verifies that no motion is commanded on bad or absent data
+(and torque is disabled on mid-run failure), failure completes within a
+bounded timeout (`--timeout`, default 5 s), and a diagnostic error with
+non-zero exit status is surfaced.
 
 ## Acceptance criteria (pre-registered 2026-11-29)
 
