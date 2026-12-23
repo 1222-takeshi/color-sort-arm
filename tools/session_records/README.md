@@ -68,7 +68,7 @@ absolute tick delta for reference. Step 3 is report-only.
 To run the pre-checks of all three guided recorders (`bench`, `esp32cam`,
 `calibration`) in order in dry/preparation mode and print one consolidated
 `READY` / `NOT READY` summary without connecting to hardware, sending motion,
-or writing files:
+or writing session records:
 
 ```sh
 python3 tools/session_records/run_prechecks.py

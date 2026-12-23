@@ -4,6 +4,7 @@ import argparse
 from dataclasses import dataclass
 from decimal import DecimalException
 from pathlib import Path
+import stat
 import sys
 
 try:
@@ -149,7 +150,12 @@ def run_prechecks(
     for stage in stages:
         path = record_paths.get(stage.name)
         try:
-            record = stage.merge(stage.load_record(path)) if path is not None else stage.load_template()
+            if path is None:
+                record = stage.load_template()
+            else:
+                if not stat.S_ISREG(path.stat().st_mode):
+                    raise ValueError(f"Expected a regular JSON record file: {path}")
+                record = stage.merge(stage.load_record(path))
         except ERRORS as error:
             return _write_error(stderr, f"エラー ({stage.name}): {error}")
         loaded.append((stage, record))

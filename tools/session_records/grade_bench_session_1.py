@@ -79,7 +79,7 @@ def grade_prerequisites(record):
         check(key)
     check("adapter_mode", enum("uart", "not_present"), lambda value: True)
     for key in ("psu_unloaded_v", "single_servo_current_limit_a"):
-        check(key, number, lambda value: True)
+        check(key, number, lambda value: value >= 0, expected="nonnegative")
     return rows
 
 

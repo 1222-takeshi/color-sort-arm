@@ -427,6 +427,7 @@ def prompt_preconditions(
         ("host_and_camera_same_wifi", "ホストとカメラが同じ Wi-Fi にいるか", _parse_bool, YN),
         ("board_in_printed_case_on_pan_tilt_holder", "ボードを印刷ケースに入れパンチルトホルダーに載せたか", _parse_bool, YN),
         ("asymmetric_marker_placed", "非対称マーカー (角を欠いたカード等) をシーンに置いたか", _parse_bool, YN),
+        ("expected_framesize", "想定フレームサイズ", _parse_framesize, FRAMESIZE_HINT),
     )
     if _needs(pre, pre_specs):
         prompter.say(heading)

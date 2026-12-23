@@ -1,5 +1,6 @@
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -261,6 +262,23 @@ class RunPrechecksTest(unittest.TestCase):
             self.assertIn("| esp32cam | NOT READY | FAIL | 5 | 1 | 0 |", out)
             self.assertIn("**Overall: NOT READY (FAIL)**", out)
 
+            # A missing frame size can be supplied without changing the source record.
+            esp["preconditions"]["expected_framesize"] = None
+            esp_path.write_text(json.dumps(esp), encoding="utf-8")
+            before = esp_path.read_bytes()
+            code, out, err = run_inline(["y", "vga"], records=records)
+            self.assertEqual(code, 0, err + out)
+            self.assertIn("| esp32cam | READY | PASS | 6 | 0 | 0 |", out)
+            self.assertEqual(esp_path.read_bytes(), before)
+
+            # Recorded values rejected by the bench prompts cannot pass dry grading.
+            bench["prerequisites"].update(psu_unloaded_v=-7.4, single_servo_current_limit_a=-1)
+            bench_path.write_text(json.dumps(bench), encoding="utf-8")
+            code, out, err = run_inline((), records=records, no_prompt=True)
+            self.assertEqual(code, 1, err + out)
+            self.assertIn("| bench | NOT READY | FAIL | 3 | 2 | 1 |", out)
+            self.assertIn("**Overall: NOT READY (FAIL)**", out)
+
             # Wrong schema file fails before prompting with exit code 2.
             bad_records = {"bench": esp_path}
             code, out, err = run_inline(ALL_PASS, records=bad_records)
@@ -274,6 +292,14 @@ class RunPrechecksTest(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("calibration", err)
             self.assertNotIn("Traceback", err)
+
+    def test_rejects_device_paths_before_loading_records(self):
+        for stage in run_prechecks.STAGES:
+            with self.subTest(stage=stage.name):
+                code, out, err = run_inline(records={stage.name: Path(os.devnull)}, no_prompt=True)
+                self.assertEqual(code, 2)
+                self.assertEqual(out, "")
+                self.assertIn(f"({stage.name}): Expected a regular JSON record file", err)
 
     def test_cli_isolated_start_and_no_files_created(self):
         help_res = subprocess.run(
