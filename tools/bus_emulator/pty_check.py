@@ -90,8 +90,8 @@ def stop_process(process):
             process.wait()
 
 
-def relay(product, masters):
-    deadline = time.monotonic() + TIMEOUT
+def relay(product, masters, timeout=TIMEOUT):
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         exited = product.poll() is not None
         readable, _, _ = select.select(list(masters), [], [], 0.05)

@@ -170,26 +170,34 @@ if(ENABLE_BUS_HARNESSES)
   set(bus_harness_dir "${CMAKE_CURRENT_SOURCE_DIR}/../tools/bus_emulator")
   add_test(NAME bus_pty_check_arguments
            COMMAND Python3::Interpreter -I -B "${bus_harness_dir}/test_pty_check.py")
-  set_tests_properties(bus_pty_check_arguments PROPERTIES LABELS bus_harness)
+  add_test(NAME bus_fault_injection_unit
+           COMMAND Python3::Interpreter -I -B "${bus_harness_dir}/test_fault_injection.py")
+  set_tests_properties(bus_pty_check_arguments bus_fault_injection_unit
+                       PROPERTIES LABELS bus_harness)
   add_test(NAME bus_pty_check
            COMMAND Python3::Interpreter "${bus_harness_dir}/pty_check.py"
                    --bin $<TARGET_FILE:color_sort>)
   add_test(NAME bus_interrupt_check
            COMMAND Python3::Interpreter "${bus_harness_dir}/interrupt_check.py"
                    --bin $<TARGET_FILE:color_sort>)
+  add_test(NAME bus_fault_check
+           COMMAND Python3::Interpreter "${bus_harness_dir}/fault_check.py"
+                   --bin $<TARGET_FILE:color_sort>)
   add_test(NAME bus_synthetic_rehearsal
            COMMAND Python3::Interpreter "${bus_harness_dir}/rehearsal.py"
                    --bin $<TARGET_FILE:color_sort> --synthetic)
-  set_tests_properties(bus_pty_check bus_interrupt_check bus_synthetic_rehearsal
+  set_tests_properties(bus_pty_check bus_interrupt_check bus_fault_check
+                       bus_synthetic_rehearsal
                        PROPERTIES LABELS bus_harness RESOURCE_LOCK bus_harness
                                   ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
   # The outer limits leave room for startup and cleanup after the relay limit.
-  set_tests_properties(bus_pty_check bus_interrupt_check PROPERTIES TIMEOUT 75)
+  set_tests_properties(bus_pty_check bus_interrupt_check bus_fault_check
+                       PROPERTIES TIMEOUT 75)
   # Rehearsal can spend another 60 seconds waiting for emulator shutdown.
   set_tests_properties(bus_synthetic_rehearsal PROPERTIES TIMEOUT 135)
   # Each entry script must start without its own directory on sys.path
   # (python -I or PYTHONSAFEPATH). --help exits before any PTY is opened.
-  foreach(script pty_check interrupt_check rehearsal)
+  foreach(script pty_check interrupt_check fault_check rehearsal)
     add_test(NAME bus_${script}_isolated_start
              COMMAND Python3::Interpreter -I -B "${bus_harness_dir}/${script}.py" --help)
     set_tests_properties(bus_${script}_isolated_start PROPERTIES LABELS bus_harness)
