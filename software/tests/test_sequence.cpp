@@ -337,21 +337,30 @@ void testFreshTargetOutsideRadiusAndOtherColorNotExcluded() {
 }
 
 void testFailedPlaceDoesNotExcludePosition() {
+  class FailFirstPlaceDriver : public RecordingDriver {
+   public:
+    void moveJoints(const arm::JointAngles& angles) override {
+      RecordingDriver::moveJoints(angles);
+      // Fail on the first placement descent, before releasing the object.
+      if (calls.size() == 7) throw arm::UnreachableError("place unreachable");
+    }
+  };
+
   const auto calib = makeCalib();
   const auto red_place = arm::placePosition("red");
   CHECK(red_place.has_value());
   if (!red_place) return;
 
   const std::vector<std::vector<arm::Detection>> frames = {
-      {detectionAt(calib, "red", 600.0, 0.0)},
+      {detectionAt(calib, "red", 170.0, -40.0)},
       {detectionAt(calib, "red", red_place->first, red_place->second)}};
   size_t fetched = 0;
-  RecordingDriver d;
+  FailFirstPlaceDriver d;
   CHECK(arm::runSortingCycles(2, [&] { return frames.at(fetched++); }, calib,
                               d) == 1);
   CHECK(fetched == 2);
-  CHECK(d.calls.size() == 9);
-  CHECK(isFullSequence(d.calls, 0));
+  CHECK(d.calls.size() == 16);
+  CHECK(isFullSequence(d.calls, 7));
 }
 
 void testPlacedExclusionDoesNotLeakAcrossRuns() {
