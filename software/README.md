@@ -94,11 +94,14 @@ reported count is the total over all cycles. Values above 1 require
 is attempted. After a successful place, detections of that color within
 20 mm of its placement spot are excluded in later cycles of the same run,
 so already-placed objects remaining in view are not re-targeted while
-fresh targets elsewhere still run. When a fresh capture has no sortable
-objects (an empty scene or only already-placed or unsortable detections),
-the loop stops cleanly with no motion for that cycle and exits 0. The
-sequence retreats above the placement spot and has no park move between
-captures.
+fresh targets elsewhere still run. All pick and place IK waypoints are
+checked before issuing any driver commands: an unreachable target is
+never commanded, is skipped with a warning and summary count, and
+remaining reachable objects continue in the same run. When a fresh
+capture has no sortable objects (an empty scene or only already-placed,
+unreachable, or otherwise unsortable detections), the loop stops cleanly
+with no motion for that cycle and exits 0. The sequence retreats above
+the placement spot and has no park move between captures.
 
 `--calibration` takes the plain-text plane mapping written by
 `PlaneCalibration::save` in `core/calibration.cpp`.

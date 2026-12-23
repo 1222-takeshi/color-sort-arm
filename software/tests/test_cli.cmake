@@ -37,6 +37,49 @@ expect(2 "usage:" --synthetic --unknown)
 expect(0 "sorting complete: 4 object" --synthetic)
 expect(0 "sorting complete: 4 object" --synthetic --cycles 1)
 
+# Unreachable targets in a synthetic run: mixed skips only unreachable objects
+# and completes the rest; all-unreachable stops cleanly like an empty scene.
+set(mixed_arm "${CMAKE_CURRENT_BINARY_DIR}/cli-mixed-arm.json")
+file(WRITE "${mixed_arm}" [=[
+{
+  "joints": [
+    {"id": 1, "joint": "base", "reference_steps": 2048, "sign_flip": false},
+    {"id": 2, "joint": "shoulder", "reference_steps": 2048, "sign_flip": false},
+    {"id": 3, "joint": "elbow", "reference_steps": 2048, "sign_flip": false},
+    {"id": 4, "joint": "wrist_pitch", "reference_steps": 2048, "sign_flip": false},
+    {"id": 5, "joint": "wrist_roll", "reference_steps": 2048, "sign_flip": false}
+  ],
+  "gripper": {"closed_steps": 2048, "open_steps": 2500},
+  "arm_params": {
+    "link1": 105.0, "link2": 105.0, "link3": 90.0,
+    "shoulder_z": 95.0, "shoulder_offset": 0.0
+  }
+}
+]=])
+expect(0 "sorting complete: 3 object\\(s\\), 1 unreachable skipped.*warning: unreachable, skipping \\(yellow @"
+       --synthetic --arm-calibration "${mixed_arm}")
+
+set(short_arm "${CMAKE_CURRENT_BINARY_DIR}/cli-short-arm.json")
+file(WRITE "${short_arm}" [=[
+{
+  "joints": [
+    {"id": 1, "joint": "base", "reference_steps": 2048, "sign_flip": false},
+    {"id": 2, "joint": "shoulder", "reference_steps": 2048, "sign_flip": false},
+    {"id": 3, "joint": "elbow", "reference_steps": 2048, "sign_flip": false},
+    {"id": 4, "joint": "wrist_pitch", "reference_steps": 2048, "sign_flip": false},
+    {"id": 5, "joint": "wrist_roll", "reference_steps": 2048, "sign_flip": false}
+  ],
+  "gripper": {"closed_steps": 2048, "open_steps": 2500},
+  "arm_params": {
+    "link1": 50.0, "link2": 50.0, "link3": 90.0,
+    "shoulder_z": 95.0, "shoulder_offset": 0.0
+  }
+}
+]=])
+expect(0 "cycle 1: no sortable objects; stopping.*sorting complete: 0 object\\(s\\), 4 unreachable skipped \\(stopped after cycle 1: no sortable objects\\).*warning: unreachable, skipping \\(red @"
+       --synthetic --arm-calibration "${short_arm}")
+file(REMOVE "${mixed_arm}" "${short_arm}")
+
 expect(2 "--hsv-ranges requires --image or --camera-url"
        --synthetic --hsv-ranges /nonexistent/hsv.json --port /nonexistent/tty)
 
