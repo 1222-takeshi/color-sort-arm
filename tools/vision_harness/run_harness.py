@@ -73,14 +73,43 @@ def evaluate_scene(binary, scene):
         if process.returncode:
             detail = process.stderr.strip() or process.stdout.strip()
             raise ValueError(f"color_sort exited with status {process.returncode}: {detail}")
-        return match_errors(truth, parse_detections(process.stdout))
+        detections = parse_detections(process.stdout)
+        # Labels are unique per scene, so matching one object at a time is equivalent.
+        return {obj["label"]: next(iter(match_errors([obj], detections)), None) for obj in truth}
     except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired) as error:
         raise ValueError(f"{scene}: {error}") from error
 
 
-def evaluate_set(binary, directory):
+def scene_record(name, matched):
+    return {
+        "scene": name,
+        "expected_objects": len(matched),
+        "matched_objects": sum(error is not None for error in matched.values()),
+        "missed_labels": sorted(label for label, error in matched.items() if error is None),
+        "errors_mm": {label: error for label, error in matched.items() if error is not None},
+    }
+
+
+def evaluate_set(binary, directory, scene_results=None):
+    """Metrics for one set. With scene_results, record every scene before failing."""
     scenes = [directory / f"scene_{number:02d}" for number in range(1, 21)]
-    errors = sorted(error for scene in scenes for error in evaluate_scene(binary, scene))
+    errors = []
+    failures = []
+    for scene in scenes:
+        try:
+            matched = evaluate_scene(binary, scene)
+        except ValueError as error:
+            if scene_results is None:
+                raise
+            failures.append(str(error))
+            scene_results.append({"scene": scene.name, "error": str(error)})
+            continue
+        errors.extend(error for error in matched.values() if error is not None)
+        if scene_results is not None:
+            scene_results.append(scene_record(scene.name, matched))
+    if failures:
+        raise ValueError(f"{len(failures)} scene(s) not graded; first: {failures[0]}")
+    errors.sort()
     expected = len(scenes) * len(LABELS)
     p95 = None
     if errors:
@@ -95,6 +124,17 @@ def evaluate_set(binary, directory):
         "median_error_mm": statistics.median(errors) if errors else None,
         "p95_error_mm": p95,
     }
+
+
+def failed_criteria(clean):
+    """Names of the pre-registered clean criteria that the metrics miss."""
+    median, p95 = clean["median_error_mm"], clean["p95_error_mm"]
+    checks = (
+        ("detection_rate", clean["detection_rate"] >= 0.95),
+        ("median_error_mm", median is not None and median <= 2.0),
+        ("p95_error_mm", p95 is not None and p95 <= 5.0),
+    )
+    return [name for name, ok in checks if not ok]
 
 
 def summarize(report):
@@ -114,26 +154,37 @@ def summarize(report):
 
 
 def is_harness_output(path):
+    return is_output(path, "report.json", is_report, is_verdict_line)
+
+
+def is_report(report):
+    return (
+        isinstance(report, dict)
+        and {"clean", "degraded"} <= report.keys()
+        and report.get("clean_verdict") in ("PASS", "FAIL")
+    )
+
+
+def is_verdict_line(line):
+    return line in (VERDICT_LINE.format("PASS"), VERDICT_LINE.format("FAIL"))
+
+
+def is_output(path, report_name, is_report_content, is_last_line):
     if not stat.S_ISREG(path.lstat().st_mode):
         return False
     content = path.read_text(encoding="utf-8")
-    if path.name == "report.json":
-        report = json.loads(content)
-        return (
-            isinstance(report, dict)
-            and {"clean", "degraded"} <= report.keys()
-            and report.get("clean_verdict") in ("PASS", "FAIL")
-        )
+    if path.name == report_name:
+        return is_report_content(json.loads(content))
     lines = content.splitlines()
-    return bool(lines) and lines[-1] in (VERDICT_LINE.format("PASS"), VERDICT_LINE.format("FAIL"))
+    return bool(lines) and is_last_line(lines[-1])
 
 
-def clear_stale_reports(paths):
+def clear_stale_reports(paths, recognize=is_harness_output):
     # A blocked path must not prevent cleanup of the other verdict file.
     errors = []
     for path in paths:
         try:
-            if not is_harness_output(path):
+            if not recognize(path):
                 raise ValueError("existing path is not a harness report")
             path.unlink()
         except FileNotFoundError:
@@ -166,11 +217,7 @@ def main():
         binary = args.binary.resolve()
         report = {name: evaluate_set(binary, args.scenes / name) for name in ("clean", "degraded")}
         clean = report["clean"]
-        passed = (
-            clean["detection_rate"] >= 0.95
-            and clean["median_error_mm"] <= 2.0
-            and clean["p95_error_mm"] <= 5.0
-        )
+        passed = not failed_criteria(clean)
         report["clean_verdict"] = "PASS" if passed else "FAIL"
         summary = summarize(report)
         write_reports(((report_path, json.dumps(report, indent=2) + "\n"), (summary_path, summary)))
