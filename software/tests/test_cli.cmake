@@ -87,5 +87,11 @@ world_points 4 140 -12 163 -12 163 11 140 11
   expect(0 "detected: red" --image "${image}" --calibration "${plane}")
   expect(0 "detected: green" --image "${image}" --calibration "${plane}"
          --hsv-ranges "${ranges}")
-  file(REMOVE "${image}" "${plane}" "${ranges}")
+  set(empty_image "${CMAKE_CURRENT_BINARY_DIR}/cli-empty.ppm")
+  string(REPEAT "0 0 0 " 24 empty_pixels)
+  string(REPEAT "${empty_pixels}\n" 24 empty_rows)
+  file(WRITE "${empty_image}" "P3\n24 24\n255\n${empty_rows}")
+  expect(0 "0 object\\(s\\) detected.*cycle 1: no sortable objects; stopping.*sorting complete: 0 object\\(s\\) \\(stopped after cycle 1: no sortable objects\\)"
+         --image "${empty_image}" --calibration "${plane}")
+  file(REMOVE "${image}" "${empty_image}" "${plane}" "${ranges}")
 endif()
