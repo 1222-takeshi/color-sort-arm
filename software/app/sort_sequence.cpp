@@ -192,6 +192,7 @@ int runSortingCycles(int cycles, const DetectionProvider& provider,
     std::vector<PlacedTarget> newly_placed;
     const CycleOutcome outcome = runSortingWithPlaced(
         detections, calib, driver, params, excluded_placed, &newly_placed);
+    if (interruptRequested()) throw InterruptedError();
     result.objects_sorted += outcome.done;
     for (const PlacedTarget& target : newly_placed) {
       recordPlacedTarget(excluded_placed, target.label, target.world_xy);

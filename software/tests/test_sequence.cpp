@@ -178,8 +178,8 @@ void testInterrupt() {
 
 class ScopedStreamCapture {
  public:
-  ScopedStreamCapture()
-      : old_out_(std::cout.rdbuf(out_.rdbuf())),
+  explicit ScopedStreamCapture(std::streambuf* output = nullptr)
+      : old_out_(std::cout.rdbuf(output ? output : out_.rdbuf())),
         old_err_(std::cerr.rdbuf(err_.rdbuf())) {}
   ~ScopedStreamCapture() {
     std::cout.rdbuf(old_out_);
@@ -412,6 +412,41 @@ void testInterruptDuringEmptyFinalCapture() {
   CHECK(d.calls.empty());
 }
 
+void testInterruptWhileProcessingEmptyFrame() {
+  class InterruptOnOutput : public std::stringbuf {
+   protected:
+    std::streamsize xsputn(const char* text, std::streamsize count) override {
+      // An interrupt after capture, while the detection count is printed.
+      arm::requestInterrupt();
+      return std::stringbuf::xsputn(text, count);
+    }
+  } output;
+
+  const auto calib = makeCalib();
+  int fetched = 0;
+  RecordingDriver d;
+  bool thrown = false;
+  {
+    ScopedStreamCapture capture(&output);
+    try {
+      arm::runSortingCycles(
+          2,
+          [&] {
+            ++fetched;
+            return std::vector<arm::Detection>();
+          },
+          calib, d);
+    } catch (const arm::InterruptedError&) {
+      thrown = true;
+    }
+  }
+  arm::clearInterrupt();
+  CHECK(thrown);
+  CHECK(fetched == 1);
+  CHECK(d.calls.empty());
+  CHECK(output.str().find("no sortable objects") == std::string::npos);
+}
+
 void testInterruptBeforeCapture() {
   int fetched = 0;
   RecordingDriver d;
@@ -560,6 +595,7 @@ int main() {
   testInvalidCycleCount();
   testProviderErrorPropagates();
   testInterruptDuringEmptyFinalCapture();
+  testInterruptWhileProcessingEmptyFrame();
   testInterruptBeforeCapture();
   testPlacedPositionExcludedInLaterCycle();
   testFreshTargetOutsideRadiusAndOtherColorNotExcluded();
