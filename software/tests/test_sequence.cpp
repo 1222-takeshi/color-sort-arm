@@ -1,7 +1,9 @@
 // Tests for the sort sequence (pick/place command order) using a
 // RecordingDriver that logs every ArmDriver call in order.
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <iostream>
 #include <limits>
 #include <sstream>
@@ -1035,6 +1037,294 @@ void testGraspObservationMixedAcrossCyclesAndSkips() {
           arm::GripperCloseOutcome::kReachedClosed);
   }
 }
+
+struct FakeClock {
+  arm::CycleClock::TimePoint current{};
+  std::vector<std::chrono::milliseconds> sleeps;
+  size_t now_calls = 0;
+  std::vector<std::string>* events = nullptr;
+  std::function<void(std::chrono::milliseconds)> on_sleep;
+
+  std::chrono::milliseconds elapsed() const {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        current - arm::CycleClock::TimePoint{});
+  }
+
+  arm::CycleClock clock() {
+    return {
+        [this] {
+          ++now_calls;
+          return current;
+        },
+        [this](std::chrono::milliseconds dt) {
+          sleeps.push_back(dt);
+          current += dt;
+          if (events) {
+            events->push_back("sleep:" + std::to_string(dt.count()));
+          }
+          if (on_sleep) on_sleep(dt);
+        },
+    };
+  }
+};
+
+class TimelineDriver : public RecordingDriver {
+ public:
+  explicit TimelineDriver(std::vector<std::string>& events) : events_(events) {}
+  void moveJoints(const arm::JointAngles& a) override {
+    RecordingDriver::moveJoints(a);
+    events_.push_back("moveJoints");
+  }
+  void setGripper(double v) override {
+    RecordingDriver::setGripper(v);
+    events_.push_back("setGripper");
+  }
+
+ private:
+  std::vector<std::string>& events_;
+};
+
+void testSettleWaitOccursAfterRetreatAndBeforeCapture() {
+  const auto calib = makeCalib();
+  const std::vector<std::vector<arm::Detection>> frames = {
+      {detectionAt(calib, "red", 170.0, -40.0)},
+      {detectionAt(calib, "blue", 185.0, 25.0)},
+      {detectionAt(calib, "green", 150.0, 55.0)}};
+
+  // Default 300 ms settle wait across 3 cycles: no wait before cycle 1,
+  // 300 ms after cycle 1 retreat before cycle 2 capture, 300 ms after
+  // cycle 2 retreat before cycle 3 capture, and no trailing wait after
+  // cycle 3.
+  std::vector<std::string> events;
+  FakeClock fake_clock;
+  fake_clock.events = &events;
+  TimelineDriver d(events);
+  arm::SortingCycleOptions opts;
+  CHECK(opts.settle_wait == arm::kDefaultCycleSettleWait);
+  CHECK(opts.settle_wait == std::chrono::milliseconds{300});
+  opts.clock = fake_clock.clock();
+
+  size_t fetched = 0;
+  std::vector<std::chrono::milliseconds> capture_times;
+  arm::SortingRunReport run_report;
+  CHECK(arm::runSortingCycles(
+            3,
+            [&] {
+              capture_times.push_back(fake_clock.elapsed());
+              events.push_back("capture:" + std::to_string(fetched + 1));
+              return frames.at(fetched++);
+            },
+            calib, d, arm::kDefaultParams, &run_report, opts) == 3);
+  CHECK(fetched == 3);
+  CHECK(run_report.cycles_run == 3);
+  CHECK(run_report.objects_sorted == 3);
+  CHECK(d.calls.size() == 27);
+  CHECK(capture_times.size() == 3);
+  if (capture_times.size() == 3) {
+    CHECK(capture_times[0] == std::chrono::milliseconds{0});
+    CHECK(capture_times[1] == std::chrono::milliseconds{300});
+    CHECK(capture_times[2] == std::chrono::milliseconds{600});
+  }
+  CHECK(fake_clock.elapsed() == std::chrono::milliseconds{600});
+
+  // Verify exact ordering in the timeline:
+  // capture:1 -> 9 driver ops (ending in retreat moveJoints) -> 15x sleep:20 ->
+  // capture:2 -> 9 driver ops -> 15x sleep:20 -> capture:3 -> 9 driver ops.
+  CHECK(events.size() == 1 + 9 + 15 + 1 + 9 + 15 + 1 + 9);
+  if (events.size() == 60) {
+    CHECK(events[0] == "capture:1");
+    CHECK(events[9] == "moveJoints");
+    CHECK(events[10] == "sleep:20");
+    CHECK(events[24] == "sleep:20");
+    CHECK(events[25] == "capture:2");
+    CHECK(events[34] == "moveJoints");
+    CHECK(events[35] == "sleep:20");
+    CHECK(events[49] == "sleep:20");
+    CHECK(events[50] == "capture:3");
+    CHECK(events[59] == "moveJoints");
+  }
+
+  // Non-multiple-of-poll duration sleeps exact remainder (20 + 20 + 15 = 55 ms).
+  FakeClock partial_clock;
+  arm::SortingCycleOptions partial_opts;
+  partial_opts.settle_wait = std::chrono::milliseconds{55};
+  partial_opts.settle_poll = std::chrono::milliseconds{20};
+  partial_opts.clock = partial_clock.clock();
+  RecordingDriver partial_driver;
+  size_t partial_fetched = 0;
+  CHECK(arm::runSortingCycles(
+            2, [&] { return frames.at(partial_fetched++); }, calib,
+            partial_driver, arm::kDefaultParams, nullptr, partial_opts) == 2);
+  CHECK(partial_clock.elapsed() == std::chrono::milliseconds{55});
+  CHECK(partial_clock.sleeps.size() == 3);
+  if (partial_clock.sleeps.size() == 3) {
+    CHECK(partial_clock.sleeps[0] == std::chrono::milliseconds{20});
+    CHECK(partial_clock.sleeps[1] == std::chrono::milliseconds{20});
+    CHECK(partial_clock.sleeps[2] == std::chrono::milliseconds{15});
+  }
+
+  // Single-cycle run has no retreat-to-capture boundary, so zero settle wait.
+  FakeClock single_clock;
+  arm::SortingCycleOptions single_opts;
+  single_opts.clock = single_clock.clock();
+  RecordingDriver single_driver;
+  CHECK(arm::runSortingCycles(
+            1, [&] { return frames[0]; }, calib, single_driver,
+            arm::kDefaultParams, nullptr, single_opts) == 1);
+  CHECK(single_clock.sleeps.empty());
+  CHECK(single_clock.elapsed() == std::chrono::milliseconds{0});
+
+  // Early stop on empty cycle 2: waits before capture 2, no wait after cycle 2.
+  const std::vector<std::vector<arm::Detection>> stop_frames = {
+      {detectionAt(calib, "red", 170.0, -40.0)},
+      {},
+      {detectionAt(calib, "blue", 185.0, 25.0)}};
+  FakeClock stop_clock;
+  arm::SortingCycleOptions stop_opts;
+  stop_opts.clock = stop_clock.clock();
+  RecordingDriver stop_driver;
+  size_t stop_fetched = 0;
+  arm::SortingRunReport stop_report;
+  CHECK(arm::runSortingCycles(
+            3, [&] { return stop_frames.at(stop_fetched++); }, calib,
+            stop_driver, arm::kDefaultParams, &stop_report, stop_opts) == 1);
+  CHECK(stop_fetched == 2);
+  CHECK(stop_report.stop_reason == arm::CycleStopReason::kNoSortableObjects);
+  CHECK(stop_clock.elapsed() == std::chrono::milliseconds{300});
+}
+
+void testInterruptDuringSettleWaitStopsPromptly() {
+  const auto calib = makeCalib();
+  const std::vector<std::vector<arm::Detection>> frames = {
+      {detectionAt(calib, "red", 170.0, -40.0)},
+      {detectionAt(calib, "blue", 185.0, 25.0)}};
+
+  // Interrupt arrives during the 2nd sleep slice of a long 5000 ms settle wait.
+  FakeClock fake_clock;
+  fake_clock.on_sleep = [&](std::chrono::milliseconds) {
+    if (fake_clock.sleeps.size() == 2) arm::requestInterrupt();
+  };
+  arm::SortingCycleOptions opts;
+  opts.settle_wait = std::chrono::milliseconds{5000};
+  opts.settle_poll = std::chrono::milliseconds{20};
+  opts.clock = fake_clock.clock();
+
+  RecordingDriver d;
+  size_t fetched = 0;
+  bool thrown = false;
+  arm::clearInterrupt();
+  try {
+    arm::runSortingCycles(2, [&] { return frames.at(fetched++); }, calib, d,
+                          arm::kDefaultParams, nullptr, opts);
+  } catch (const arm::InterruptedError&) {
+    thrown = true;
+  }
+  arm::clearInterrupt();
+  CHECK(thrown);
+  CHECK(fetched == 1);
+  CHECK(d.calls.size() == 9);
+  CHECK(fake_clock.sleeps.size() == 2);
+  CHECK(fake_clock.elapsed() == std::chrono::milliseconds{40});
+
+  // Interrupt requested on the final retreat move of cycle 1 skips the wait.
+  class InterruptOnRetreatDriver : public RecordingDriver {
+   public:
+    void moveJoints(const arm::JointAngles& a) override {
+      RecordingDriver::moveJoints(a);
+      if (calls.size() == 9) arm::requestInterrupt();
+    }
+  };
+  FakeClock skipped_clock;
+  arm::SortingCycleOptions skipped_opts;
+  skipped_opts.settle_wait = std::chrono::milliseconds{5000};
+  skipped_opts.clock = skipped_clock.clock();
+  InterruptOnRetreatDriver retreat_driver;
+  size_t retreat_fetched = 0;
+  bool retreat_thrown = false;
+  arm::clearInterrupt();
+  try {
+    arm::runSortingCycles(2, [&] { return frames.at(retreat_fetched++); },
+                          calib, retreat_driver, arm::kDefaultParams, nullptr,
+                          skipped_opts);
+  } catch (const arm::InterruptedError&) {
+    retreat_thrown = true;
+  }
+  arm::clearInterrupt();
+  CHECK(retreat_thrown);
+  CHECK(retreat_fetched == 1);
+  CHECK(skipped_clock.sleeps.empty());
+  CHECK(skipped_clock.elapsed() == std::chrono::milliseconds{0});
+}
+
+void testZeroSettleWaitDisablesWait() {
+  const auto calib = makeCalib();
+  const std::vector<std::vector<arm::Detection>> frames = {
+      {detectionAt(calib, "red", 170.0, -40.0)},
+      {detectionAt(calib, "blue", 185.0, 25.0)},
+      {detectionAt(calib, "green", 150.0, 55.0)}};
+
+  FakeClock fake_clock;
+  arm::SortingCycleOptions opts;
+  opts.settle_wait = std::chrono::milliseconds{0};
+  opts.clock = fake_clock.clock();
+
+  RecordingDriver d;
+  size_t fetched = 0;
+  arm::SortingRunReport run_report;
+  CHECK(arm::runSortingCycles(
+            3, [&] { return frames.at(fetched++); }, calib, d,
+            arm::kDefaultParams, &run_report, opts) == 3);
+  CHECK(fetched == 3);
+  CHECK(run_report.cycles_run == 3);
+  CHECK(run_report.objects_sorted == 3);
+  CHECK(d.calls.size() == 27);
+  CHECK(fake_clock.sleeps.empty());
+  CHECK(fake_clock.now_calls == 0);
+  CHECK(fake_clock.elapsed() == std::chrono::milliseconds{0});
+}
+
+void testInvalidSettleOptionsRejected() {
+  const auto calib = makeCalib();
+  const auto expectInvalid = [&](const arm::SortingCycleOptions& opts) {
+    int fetched = 0;
+    RecordingDriver d;
+    bool thrown = false;
+    try {
+      arm::runSortingCycles(
+          1,
+          [&] {
+            ++fetched;
+            return std::vector<arm::Detection>();
+          },
+          calib, d, arm::kDefaultParams, nullptr, opts);
+    } catch (const std::invalid_argument&) {
+      thrown = true;
+    }
+    CHECK(thrown);
+    CHECK(fetched == 0);
+    CHECK(d.calls.empty());
+  };
+
+  arm::SortingCycleOptions neg_wait;
+  neg_wait.settle_wait = std::chrono::milliseconds{-1};
+  expectInvalid(neg_wait);
+
+  arm::SortingCycleOptions zero_poll;
+  zero_poll.settle_poll = std::chrono::milliseconds{0};
+  expectInvalid(zero_poll);
+
+  arm::SortingCycleOptions neg_poll;
+  neg_poll.settle_poll = std::chrono::milliseconds{-5};
+  expectInvalid(neg_poll);
+
+  arm::SortingCycleOptions now_only;
+  now_only.clock.now = [] { return arm::CycleClock::TimePoint{}; };
+  expectInvalid(now_only);
+
+  arm::SortingCycleOptions sleep_only;
+  sleep_only.clock.sleep_for = [](std::chrono::milliseconds) {};
+  expectInvalid(sleep_only);
+}
 }  // namespace
 
 int main() {
@@ -1063,6 +1353,10 @@ int main() {
   testPartiallyUnreachableNeverCommanded();
   testGraspObservationBothOutcomesPreserveBehavior();
   testGraspObservationMixedAcrossCyclesAndSkips();
+  testSettleWaitOccursAfterRetreatAndBeforeCapture();
+  testInterruptDuringSettleWaitStopsPromptly();
+  testZeroSettleWaitDisablesWait();
+  testInvalidSettleOptionsRejected();
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   if (g_failures == 0) std::printf("ALL TESTS PASSED\n");
   return g_failures == 0 ? 0 : 1;

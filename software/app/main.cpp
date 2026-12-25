@@ -14,6 +14,7 @@
 // --arm-calibration <file> loads measured IK geometry and servo settings.
 // The servo settings apply when using the STS3215 driver.
 #include <charconv>
+#include <chrono>
 #include <cstring>
 #include <exception>
 #include <iostream>
@@ -46,7 +47,6 @@
 #include <unistd.h>
 
 #include <cerrno>
-#include <chrono>
 
 #include <opencv2/imgcodecs.hpp>
 
@@ -236,12 +236,13 @@ cv::Mat fetchFrame(const std::string& url, const arm::CameraUrl& camera) {
 }
 #endif
 
-// Parse a whole string as a positive int; empty on anything else.
-std::optional<int> parsePositiveInt(const char* text) {
+// Parse a whole string as an int >= min_value; empty on anything else.
+std::optional<int> parseIntAtLeast(const char* text, int min_value) {
+  if (min_value >= 0 && text[0] == '-') return std::nullopt;
   const char* end = text + std::strlen(text);
   int value = 0;
   const auto result = std::from_chars(text, end, value);
-  if (result.ec != std::errc() || result.ptr != end || value <= 0) {
+  if (result.ec != std::errc() || result.ptr != end || value < min_value) {
     return std::nullopt;
   }
   return value;
@@ -258,6 +259,10 @@ void printUsage(const char* argv0) {
             << "  --cycles <n> captures and sorts up to n times (positive integer,\n"
             << "  default 1); stops cleanly when a capture has no sortable objects.\n"
             << "  Values above 1 require --camera-url.\n"
+            << "  --settle-ms <ms> waits after arm retreat before each subsequent\n"
+            << "  fresh capture (non-negative integer, default "
+            << arm::kDefaultCycleSettleWait.count() << " ms; 0 disables).\n"
+            << "  The default is provisional, not an acceptance criterion.\n"
             << "  --hsv-ranges <file> loads measured HSV JSON for image or camera.\n"
             << "  --arm-calibration <file> loads arm geometry and servo JSON.\n"
             << "  In stub mode it affects IK and validates servo settings,\n"
@@ -278,6 +283,7 @@ int main(int argc, char** argv) {
   const char* hsv_ranges_path = nullptr;
   std::string port;
   int cycles = 1;
+  int settle_ms = static_cast<int>(arm::kDefaultCycleSettleWait.count());
   std::set<std::string> seen;  // each option is allowed once
   for (int i = 1; i < argc; ++i) {
     // Option values are consumed below via ++i, and an unknown option
@@ -302,13 +308,21 @@ int main(int argc, char** argv) {
     } else if (std::strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
       port = argv[++i];
     } else if (std::strcmp(argv[i], "--cycles") == 0 && i + 1 < argc) {
-      const std::optional<int> value = parsePositiveInt(argv[++i]);
+      const std::optional<int> value = parseIntAtLeast(argv[++i], 1);
       if (!value) {
         std::cerr << "--cycles requires a positive integer: " << argv[i]
                   << "\n";
         return 2;
       }
       cycles = *value;
+    } else if (std::strcmp(argv[i], "--settle-ms") == 0 && i + 1 < argc) {
+      const std::optional<int> value = parseIntAtLeast(argv[++i], 0);
+      if (!value) {
+        std::cerr << "--settle-ms requires a non-negative integer: " << argv[i]
+                  << "\n";
+        return 2;
+      }
+      settle_ms = *value;
     } else {
       printUsage(argv[0]);
       return 2;
@@ -443,8 +457,10 @@ int main(int argc, char** argv) {
     driver->connect();
     const auto& params =
         arm_calibration ? arm_calibration->arm_params : arm::kDefaultParams;
+    arm::SortingCycleOptions cycle_options;
+    cycle_options.settle_wait = std::chrono::milliseconds(settle_ms);
     done = arm::runSortingCycles(cycles, provider, calib, *driver, params,
-                                 &report);
+                                 &report, cycle_options);
     driver->disconnect();
   } catch (const arm::InterruptedError&) {
     // Ctrl-C: torque off if possible, then exit 130.

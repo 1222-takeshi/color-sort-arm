@@ -13,12 +13,14 @@ endfunction()
 
 expect(2 "duplicate option: --synthetic" --synthetic --synthetic)
 foreach(option --image --camera-url --calibration --arm-calibration --port
-               --cycles --hsv-ranges)
+               --cycles --settle-ms --hsv-ranges)
   set(value /nonexistent/input)
   if(option STREQUAL "--camera-url")
     set(value http://camera.invalid/capture)
   elseif(option STREQUAL "--cycles")
     set(value 1)
+  elseif(option STREQUAL "--settle-ms")
+    set(value 0)
   endif()
   expect(2 "duplicate option: ${option}" ${option} ${value} ${option} ${value})
   # A repeated option is reported even when its value is missing.
@@ -37,6 +39,12 @@ expect(2 "usage:" --synthetic --unknown)
 expect(0 "cycle 1 grasp: red @ mm.*: reached_closed.*sorting complete: 4 object\\(s\\) \\[grasp: 0 stopped_short, 4 reached_closed\\]"
        --synthetic)
 expect(0 "sorting complete: 4 object" --synthetic --cycles 1)
+expect(0 "sorting complete: 4 object" --synthetic --settle-ms 0)
+expect(0 "sorting complete: 4 object" --synthetic --settle-ms 300)
+foreach(bad_settle -1 -0 abc 10ms)
+  expect(2 "--settle-ms requires a non-negative integer"
+         --synthetic --settle-ms "${bad_settle}")
+endforeach()
 execute_process(COMMAND "${COLOR_SORT}" --synthetic
                         --calibration /nonexistent/plane.txt
                 TIMEOUT 10 RESULT_VARIABLE result OUTPUT_VARIABLE out)

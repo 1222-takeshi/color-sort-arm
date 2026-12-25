@@ -2,10 +2,12 @@
 // object. Depends only on the ArmDriver interface.
 //
 // Interrupts: the flag in app/interrupt.h is checked before each cycle,
-// before each object and between the pick and place phases; when set,
-// arm::InterruptedError is thrown (the caller owns the shutdown).
+// during inter-cycle settle waits, before each object and between the
+// pick and place phases; when set, arm::InterruptedError is thrown (the
+// caller owns the shutdown).
 #pragma once
 
+#include <chrono>
 #include <functional>
 #include <optional>
 #include <string>
@@ -23,6 +25,38 @@ namespace arm {
 // Exclusion radius [mm] around a successfully placed position in later
 // cycles of the same runSortingCycles() call.
 inline constexpr double kPlacedExclusionRadiusMm = 20.0;
+
+// Provisional default settle wait after retreating above the placement
+// spot and before each subsequent fresh capture in multi-cycle runs.
+// This is a default starting point to tune on real hardware, not an
+// acceptance criterion.
+inline constexpr std::chrono::milliseconds kDefaultCycleSettleWait{300};
+
+// Maximum sleep slice while polling interruptRequested() during a settle
+// wait (matches Sts3215ArmDriver's 20 ms arrival-poll interval).
+inline constexpr std::chrono::milliseconds kDefaultCycleSettlePoll{20};
+
+// Clock/sleep hooks for settle waits in runSortingCycles(). When left
+// empty, std::chrono::steady_clock::now and std::this_thread::sleep_for
+// are used. When overriding for tests, provide both callbacks so fake
+// time and real time cannot be mixed.
+struct CycleClock {
+  using TimePoint = std::chrono::steady_clock::time_point;
+  std::function<TimePoint()> now;
+  std::function<void(std::chrono::milliseconds)> sleep_for;
+};
+
+// Timing options for runSortingCycles().
+struct SortingCycleOptions {
+  // Settle wait after retreat and before each subsequent fresh capture.
+  // 0 disables the wait; negative values throw std::invalid_argument.
+  // The 300 ms default is provisional and not an acceptance criterion.
+  std::chrono::milliseconds settle_wait = kDefaultCycleSettleWait;
+  // Maximum sleep slice while polling interruptRequested() during the
+  // settle wait; must be positive.
+  std::chrono::milliseconds settle_poll = kDefaultCycleSettlePoll;
+  CycleClock clock{};
+};
 
 // Work-plane placement spot (x, y) [mm] for a known color label, or
 // std::nullopt if no placement spot is defined for that color.
@@ -90,12 +124,17 @@ struct SortingRunReport {
 // without altering motion or sorting counts. When a fresh capture has no
 // sortable objects (an empty scene, or only already-placed, unknown,
 // invalid, or unreachable detections), the loop stops cleanly with no
-// motion for that cycle instead of continuing or failing. If `report` is
-// non-null, it is populated on normal return. Throws std::invalid_argument
-// if cycles <= 0, InterruptedError, and whatever the provider throws.
+// motion for that cycle instead of continuing or failing. After a cycle
+// finishes moving (retreat) and before each subsequent fresh capture, the
+// loop waits `options.settle_wait` (0 disables) while polling
+// interruptRequested() every `options.settle_poll`. If `report` is non-null,
+// it is populated on normal return. Throws std::invalid_argument if
+// cycles <= 0 or `options` is invalid, InterruptedError, and whatever the
+// provider throws.
 int runSortingCycles(int cycles, const DetectionProvider& provider,
                      const PlaneCalibration& calib, ArmDriver& driver,
                      const ArmParams& params = kDefaultParams,
-                     SortingRunReport* report = nullptr);
+                     SortingRunReport* report = nullptr,
+                     const SortingCycleOptions& options = {});
 
 }  // namespace arm

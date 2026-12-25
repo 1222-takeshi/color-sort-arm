@@ -8,7 +8,7 @@ test against this table instead of improvising.
 |---|---|---|
 | Normal end of a sort | disconnect(): all six torque-off writes, exit 0 | none |
 | Error during a run (unreachable handled per-object; bus error, arrival timeout, opening jam) | the run aborts, disconnect() is attempted inside a nested try/catch, exit 1 | the arm may sag once torque is off - see the support rule below |
-| Ctrl-C (SIGINT) | the sort stops at the next step boundary (the arrival wait polls the interrupt flag too, so a long move is cut short), disconnect() is attempted, `interrupted` on stderr, exit 130 | verified offline by tools/bus_emulator/interrupt_check.py (criteria S1a-S1c) |
+| Ctrl-C (SIGINT) | the sort stops at the next step boundary (the arrival and inter-cycle settle waits poll the interrupt flag too, so a long move or wait is cut short), disconnect() is attempted, `interrupted` on stderr, exit 130 | verified offline by tools/bus_emulator/interrupt_check.py (criteria S1a-S1c) |
 | Communication loss mid-run | reads/writes fail in the driver, which throws - same path as Error. If the bus itself is dead, no torque-off can be delivered; the servos keep their last commanded state | cut rail power at the PSU if the arm must be made safe; this is the one case where host-side torque-off cannot be guaranteed |
 | Gripper jam while closing | NOT a fault: closing onto an object stalls by design and counts as a grasp (with the minimum-movement guard - a gripper that never moved still faults) | see software/README.md for the exact rule |
 | Gripper jam while opening | arrival timeout -> Error path (the object is not silently carried away) | free the jam by hand after torque is off |
