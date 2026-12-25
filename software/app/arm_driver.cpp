@@ -46,6 +46,7 @@ void StubArmDriver::connect() {
 
 void StubArmDriver::disconnect() {
   connected = false;
+  last_gripper_close_outcome_.reset();
   command_log.push_back("disconnect");
   std::cout << "[stub] disconnect\n";
 }

@@ -947,8 +947,9 @@ void testGripperCloseOutcomeReachedClosedAndStoppedShort() {
   CHECK(contains(errorOf([&] { short_timeout.setGripper(0.0); }), "timed out"));
   CHECK(!short_timeout.lastGripperCloseOutcome().has_value());
 
-  // Commanding closed when already closed reports reached_closed; reconnect
-  // resets the recorded outcome.
+  // Commanding closed when already closed reports reached_closed; disconnect
+  // clears the recorded outcome (including across a failed reconnect), and
+  // reconnect also resets it.
   bus.script.clear();
   bus.stuck.erase(6);
   bus.positions[6] = arm::angleToSteps(0);
@@ -956,6 +957,17 @@ void testGripperCloseOutcomeReachedClosedAndStoppedShort() {
   CHECK(short_timeout.lastGripperCloseOutcome() ==
         arm::GripperCloseOutcome::kReachedClosed);
   short_timeout.disconnect();
+  CHECK(!short_timeout.lastGripperCloseOutcome().has_value());
+  bus.silent.insert(3);
+  CHECK(contains(errorOf([&] { short_timeout.connect(); }),
+                 "no PING reply from servo id 3"));
+  CHECK(!short_timeout.lastGripperCloseOutcome().has_value());
+  bus.silent.erase(3);
+  short_timeout.connect();
+  CHECK(!short_timeout.lastGripperCloseOutcome().has_value());
+  short_timeout.setGripper(0.0);
+  CHECK(short_timeout.lastGripperCloseOutcome() ==
+        arm::GripperCloseOutcome::kReachedClosed);
   short_timeout.connect();
   CHECK(!short_timeout.lastGripperCloseOutcome().has_value());
 }
@@ -1006,6 +1018,11 @@ void testStubGripperCloseOutcome() {
   CHECK(stub.lastGripperCloseOutcome() ==
         arm::GripperCloseOutcome::kReachedClosed);
   stub.setGripper(1.0);
+  CHECK(!stub.lastGripperCloseOutcome().has_value());
+  stub.setGripper(0.0);
+  CHECK(stub.lastGripperCloseOutcome() ==
+        arm::GripperCloseOutcome::kReachedClosed);
+  stub.disconnect();
   CHECK(!stub.lastGripperCloseOutcome().has_value());
   stub.setGripper(0.0);
   CHECK(stub.lastGripperCloseOutcome() ==

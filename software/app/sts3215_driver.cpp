@@ -130,6 +130,7 @@ void Sts3215ArmDriver::connect() {
 }
 
 void Sts3215ArmDriver::disconnect() {
+  last_gripper_close_outcome_.reset();
   if (!connected_) return;
   for (const auto& entry : jointIds()) {
     transport_.write(
