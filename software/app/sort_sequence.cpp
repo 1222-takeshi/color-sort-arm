@@ -1,10 +1,13 @@
 #include "app/sort_sequence.h"
 
+#include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <map>
 #include <stdexcept>
+#include <thread>
 
 #include "core/ik.h"
 
@@ -206,6 +209,44 @@ CycleOutcome runSortingWithPlaced(
   return outcome;
 }
 
+void validateCycleOptions(const SortingCycleOptions& options) {
+  if (options.settle_wait < std::chrono::milliseconds{0}) {
+    throw std::invalid_argument("settle_wait must be non-negative");
+  }
+  if (options.settle_poll <= std::chrono::milliseconds{0}) {
+    throw std::invalid_argument("settle_poll must be positive");
+  }
+  if (static_cast<bool>(options.clock.now) !=
+      static_cast<bool>(options.clock.sleep_for)) {
+    throw std::invalid_argument(
+        "CycleClock must provide both now and sleep_for, or neither");
+  }
+}
+
+void waitForSettle(const SortingCycleOptions& options) {
+  if (options.settle_wait == std::chrono::milliseconds{0}) return;
+  if (interruptRequested()) throw InterruptedError();
+  const auto now_fn = options.clock.now
+                          ? options.clock.now
+                          : [] { return std::chrono::steady_clock::now(); };
+  const auto sleep_fn = options.clock.sleep_for
+                            ? options.clock.sleep_for
+                            : [](std::chrono::milliseconds d) {
+                                std::this_thread::sleep_for(d);
+                              };
+  const auto deadline = now_fn() + options.settle_wait;
+  for (;;) {
+    if (interruptRequested()) throw InterruptedError();
+    const auto now = now_fn();
+    if (now >= deadline) return;
+    const auto remaining =
+        std::chrono::ceil<std::chrono::milliseconds>(deadline - now);
+    const auto step = std::min(options.settle_poll, remaining);
+    sleep_fn(step);
+    if (interruptRequested()) throw InterruptedError();
+  }
+}
+
 }  // namespace
 
 std::optional<std::pair<double, double>> placePosition(
@@ -236,12 +277,15 @@ int runSorting(const std::vector<Detection>& detections,
 
 int runSortingCycles(int cycles, const DetectionProvider& provider,
                      const PlaneCalibration& calib, ArmDriver& driver,
-                     const ArmParams& params, SortingRunReport* report) {
+                     const ArmParams& params, SortingRunReport* report,
+                     const SortingCycleOptions& options) {
   if (cycles <= 0) throw std::invalid_argument("cycles must be positive");
+  validateCycleOptions(options);
   SortingRunReport result;
   std::vector<PlacedTarget> excluded_placed;
   for (int i = 0; i < cycles; ++i) {
     if (interruptRequested()) throw InterruptedError();
+    if (i > 0) waitForSettle(options);
     const auto detections = provider();
     if (interruptRequested()) throw InterruptedError();
     ++result.cycles_run;
