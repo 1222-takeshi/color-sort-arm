@@ -131,7 +131,12 @@ of their goals by default, with a 6 s arrival timeout. A timeout aborts
 the sort and the CLI attempts to disable torque. Closing the gripper
 can also complete on a stall after at least 1 degree of movement, with
 a position range of at most 0.5 degrees across at least 5 polls spanning
-at least 100 ms. Opening requires reaching the goal tolerance.
+at least 100 ms. Opening requires reaching the goal tolerance. After a
+closing command, the driver reports whether it ended by reaching the
+commanded closed position (`reached_closed`) or stopping short of it
+(`stopped_short`); sorting cycles log and record this outcome as a
+record-only grasp observation without changing motion, sorted counts, or
+exit codes.
 
 ## Not yet verified
 

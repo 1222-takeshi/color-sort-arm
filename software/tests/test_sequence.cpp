@@ -807,6 +807,234 @@ void testPartiallyUnreachableNeverCommanded() {
         arm::CycleStopReason::kNoSortableObjects);
   CHECK(place_all_report.skipped_unreachable.size() == 1);
 }
+class FakeGraspDriver : public RecordingDriver {
+ public:
+  explicit FakeGraspDriver(std::vector<arm::GripperCloseOutcome> outcomes)
+      : outcomes_(std::move(outcomes)) {}
+
+  void setGripper(double v) override {
+    RecordingDriver::setGripper(v);
+    if (v <= 0.0) {
+      if (next_ < outcomes_.size()) {
+        last_outcome_ = outcomes_[next_++];
+      } else {
+        last_outcome_ = arm::GripperCloseOutcome::kReachedClosed;
+      }
+    } else {
+      last_outcome_.reset();
+    }
+  }
+
+  std::optional<arm::GripperCloseOutcome> lastGripperCloseOutcome()
+      const override {
+    return last_outcome_;
+  }
+
+ private:
+  std::vector<arm::GripperCloseOutcome> outcomes_;
+  size_t next_ = 0;
+  std::optional<arm::GripperCloseOutcome> last_outcome_;
+};
+
+void testGraspObservationBothOutcomesPreserveBehavior() {
+  const auto calib = makeCalib();
+  const auto red_place = arm::placePosition("red");
+  CHECK(red_place.has_value());
+  if (!red_place) return;
+
+  const std::vector<std::vector<arm::Detection>> frames = {
+      {detectionAt(calib, "red", 170.0, -40.0)},
+      {detectionAt(calib, "red", red_place->first, red_place->second),
+       detectionAt(calib, "blue", 185.0, 25.0)}};
+
+  auto run_with = [&](arm::GripperCloseOutcome outcome,
+                      arm::SortingRunReport& run_report, std::string& out,
+                      std::string& err, std::vector<Call>& calls) {
+    size_t fetched = 0;
+    FakeGraspDriver driver({outcome, outcome});
+    ScopedStreamCapture capture;
+    const int sorted = arm::runSortingCycles(
+        2, [&] { return frames.at(fetched++); }, calib, driver,
+        arm::kDefaultParams, &run_report);
+    out = capture.out();
+    err = capture.err();
+    calls = driver.calls;
+    return sorted;
+  };
+
+  arm::SortingRunReport stopped_report;
+  std::string stopped_out, stopped_err;
+  std::vector<Call> stopped_calls;
+  const int stopped_sorted =
+      run_with(arm::GripperCloseOutcome::kStoppedShort, stopped_report,
+               stopped_out, stopped_err, stopped_calls);
+
+  arm::SortingRunReport reached_report;
+  std::string reached_out, reached_err;
+  std::vector<Call> reached_calls;
+  const int reached_sorted =
+      run_with(arm::GripperCloseOutcome::kReachedClosed, reached_report,
+               reached_out, reached_err, reached_calls);
+
+  // Sorted counts, cycles, stop reason, and every motion command are identical
+  // for both grasp outcomes (purely record-only).
+  CHECK(stopped_sorted == 2);
+  CHECK(reached_sorted == 2);
+  CHECK(stopped_report.cycles_run == 2);
+  CHECK(reached_report.cycles_run == 2);
+  CHECK(stopped_report.objects_sorted == 2);
+  CHECK(reached_report.objects_sorted == 2);
+  CHECK(stopped_report.stop_reason == arm::CycleStopReason::kCycleLimitReached);
+  CHECK(reached_report.stop_reason == arm::CycleStopReason::kCycleLimitReached);
+  CHECK(stopped_err.empty());
+  CHECK(reached_err.empty());
+  CHECK(stopped_calls.size() == 18);
+  CHECK(reached_calls.size() == 18);
+  for (size_t i = 0; i < stopped_calls.size(); ++i) {
+    CHECK(stopped_calls[i].kind == reached_calls[i].kind);
+    CHECK(stopped_calls[i].value == reached_calls[i].value);
+    CHECK(std::fabs(stopped_calls[i].angles.base -
+                    reached_calls[i].angles.base) < 1e-9);
+    CHECK(std::fabs(stopped_calls[i].angles.shoulder -
+                    reached_calls[i].angles.shoulder) < 1e-9);
+    CHECK(std::fabs(stopped_calls[i].angles.elbow -
+                    reached_calls[i].angles.elbow) < 1e-9);
+    CHECK(std::fabs(stopped_calls[i].angles.wrist -
+                    reached_calls[i].angles.wrist) < 1e-9);
+  }
+
+  // Report records per-cycle outcomes accurately.
+  CHECK(stopped_report.grasp_observations.size() == 2);
+  if (stopped_report.grasp_observations.size() == 2) {
+    CHECK(stopped_report.grasp_observations[0].cycle == 1);
+    CHECK(stopped_report.grasp_observations[0].label == "red");
+    CHECK(stopped_report.grasp_observations[0].outcome ==
+          arm::GripperCloseOutcome::kStoppedShort);
+    CHECK(stopped_report.grasp_observations[1].cycle == 2);
+    CHECK(stopped_report.grasp_observations[1].label == "blue");
+    CHECK(stopped_report.grasp_observations[1].outcome ==
+          arm::GripperCloseOutcome::kStoppedShort);
+  }
+  CHECK(reached_report.grasp_observations.size() == 2);
+  if (reached_report.grasp_observations.size() == 2) {
+    CHECK(reached_report.grasp_observations[0].cycle == 1);
+    CHECK(reached_report.grasp_observations[0].label == "red");
+    CHECK(reached_report.grasp_observations[0].outcome ==
+          arm::GripperCloseOutcome::kReachedClosed);
+    CHECK(reached_report.grasp_observations[1].cycle == 2);
+    CHECK(reached_report.grasp_observations[1].label == "blue");
+    CHECK(reached_report.grasp_observations[1].outcome ==
+          arm::GripperCloseOutcome::kReachedClosed);
+  }
+
+  // Logs record per-cycle outcomes.
+  CHECK(stopped_out.find("cycle 1 grasp: red @ mm(170, -40): stopped_short") !=
+        std::string::npos);
+  CHECK(stopped_out.find("cycle 2 grasp: blue @ mm(185, 25): stopped_short") !=
+        std::string::npos);
+  CHECK(reached_out.find("cycle 1 grasp: red @ mm(170, -40): reached_closed") !=
+        std::string::npos);
+  CHECK(reached_out.find("cycle 2 grasp: blue @ mm(185, 25): reached_closed") !=
+        std::string::npos);
+}
+
+void testGraspObservationMixedAcrossCyclesAndSkips() {
+  const auto calib = makeCalib();
+  const auto red_place = arm::placePosition("red");
+  const auto blue_place = arm::placePosition("blue");
+  CHECK(red_place.has_value() && blue_place.has_value());
+  if (!red_place || !blue_place) return;
+
+  const std::vector<std::vector<arm::Detection>> frames = {
+      {detectionAt(calib, "red", 170.0, -40.0),
+       detectionAt(calib, "blue", 185.0, 25.0)},
+      {detectionAt(calib, "red", red_place->first, red_place->second),
+       detectionAt(calib, "blue", blue_place->first, blue_place->second),
+       detectionAt(calib, "green", 150.0, 55.0)},
+      {detectionAt(calib, "red", 600.0, 0.0),
+       detectionAt(calib, "yellow", 205.0, -60.0)}};
+  size_t fetched = 0;
+  FakeGraspDriver driver({arm::GripperCloseOutcome::kStoppedShort,
+                          arm::GripperCloseOutcome::kReachedClosed,
+                          arm::GripperCloseOutcome::kStoppedShort,
+                          arm::GripperCloseOutcome::kReachedClosed});
+  arm::SortingRunReport run_report;
+  std::string out;
+  {
+    ScopedStreamCapture capture;
+    CHECK(arm::runSortingCycles(3, [&] { return frames.at(fetched++); }, calib,
+                                driver, arm::kDefaultParams, &run_report) == 4);
+    out = capture.out();
+  }
+  CHECK(run_report.cycles_run == 3);
+  CHECK(run_report.objects_sorted == 4);
+  CHECK(run_report.skipped_unreachable.size() == 1);
+  CHECK(run_report.grasp_observations.size() == 4);
+  if (run_report.grasp_observations.size() == 4) {
+    CHECK(run_report.grasp_observations[0].cycle == 1);
+    CHECK(run_report.grasp_observations[0].label == "red");
+    CHECK(std::fabs(run_report.grasp_observations[0].world_xy.first - 170.0) <
+          1e-6);
+    CHECK(std::fabs(run_report.grasp_observations[0].world_xy.second - (-40.0)) <
+          1e-6);
+    CHECK(run_report.grasp_observations[0].outcome ==
+          arm::GripperCloseOutcome::kStoppedShort);
+
+    CHECK(run_report.grasp_observations[1].cycle == 1);
+    CHECK(run_report.grasp_observations[1].label == "blue");
+    CHECK(run_report.grasp_observations[1].outcome ==
+          arm::GripperCloseOutcome::kReachedClosed);
+
+    CHECK(run_report.grasp_observations[2].cycle == 2);
+    CHECK(run_report.grasp_observations[2].label == "green");
+    CHECK(run_report.grasp_observations[2].outcome ==
+          arm::GripperCloseOutcome::kStoppedShort);
+
+    CHECK(run_report.grasp_observations[3].cycle == 3);
+    CHECK(run_report.grasp_observations[3].label == "yellow");
+    CHECK(run_report.grasp_observations[3].outcome ==
+          arm::GripperCloseOutcome::kReachedClosed);
+  }
+  CHECK(out.find("cycle 1 grasp: red @ mm(170, -40): stopped_short") !=
+        std::string::npos);
+  CHECK(out.find("cycle 1 grasp: blue @ mm(185, 25): reached_closed") !=
+        std::string::npos);
+  CHECK(out.find("cycle 2 grasp: green @ mm(150, 55): stopped_short") !=
+        std::string::npos);
+  CHECK(out.find("cycle 3 grasp: yellow @ mm(205, -60): reached_closed") !=
+        std::string::npos);
+  // Skipped unreachable red in cycle 3 was not grasped.
+  CHECK(out.find("cycle 3 grasp: red") == std::string::npos);
+
+  // Driver without grasp reporting leaves grasp_observations empty.
+  RecordingDriver silent_driver;
+  arm::SortingRunReport silent_report;
+  {
+    ScopedStreamCapture capture;
+    CHECK(arm::runSortingCycles(
+              1, [&] { return frames[0]; }, calib, silent_driver,
+              arm::kDefaultParams, &silent_report) == 2);
+  }
+  CHECK(silent_report.grasp_observations.empty());
+
+  // StubArmDriver records reached_closed for each pick.
+  arm::StubArmDriver stub;
+  stub.connect();
+  arm::SortingRunReport stub_report;
+  {
+    ScopedStreamCapture capture;
+    CHECK(arm::runSortingCycles(
+              1, [&] { return frames[0]; }, calib, stub, arm::kDefaultParams,
+              &stub_report) == 2);
+  }
+  CHECK(stub_report.grasp_observations.size() == 2);
+  if (stub_report.grasp_observations.size() == 2) {
+    CHECK(stub_report.grasp_observations[0].outcome ==
+          arm::GripperCloseOutcome::kReachedClosed);
+    CHECK(stub_report.grasp_observations[1].outcome ==
+          arm::GripperCloseOutcome::kReachedClosed);
+  }
+}
 }  // namespace
 
 int main() {
@@ -833,6 +1061,8 @@ int main() {
   testMixedReachableAndUnreachableInCycles();
   testAllUnreachableStopsCleanlyLikeEmpty();
   testPartiallyUnreachableNeverCommanded();
+  testGraspObservationBothOutcomesPreserveBehavior();
+  testGraspObservationMixedAcrossCyclesAndSkips();
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   if (g_failures == 0) std::printf("ALL TESTS PASSED\n");
   return g_failures == 0 ? 0 : 1;

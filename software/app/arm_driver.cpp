@@ -23,12 +23,23 @@ double stepsToAngle(int steps, const JointCalibration& calibration) {
          kStepsPerRevolution;
 }
 
+const char* gripperCloseOutcomeName(GripperCloseOutcome outcome) {
+  switch (outcome) {
+    case GripperCloseOutcome::kReachedClosed:
+      return "reached_closed";
+    case GripperCloseOutcome::kStoppedShort:
+      return "stopped_short";
+  }
+  return "unknown";
+}
+
 ArmState::ArmState() {
   for (const auto& entry : jointIds()) joints[entry.first] = 0.0;
 }
 
 void StubArmDriver::connect() {
   connected = true;
+  last_gripper_close_outcome_.reset();
   command_log.push_back("connect");
   std::cout << "[stub] connect\n";
 }
@@ -76,12 +87,23 @@ void StubArmDriver::setGripper(double open_fraction) {
     throw std::invalid_argument("setGripper open fraction must be finite");
   }
   open_fraction = std::max(0.0, std::min(1.0, open_fraction));
+  const bool closing = open_fraction < state_.gripper_open;
   state_.gripper_open = open_fraction;
   state_.joints["gripper"] = open_fraction * 90.0;  // virtual opening angle
+  if (closing || open_fraction == 0.0) {
+    last_gripper_close_outcome_ = GripperCloseOutcome::kReachedClosed;
+  } else {
+    last_gripper_close_outcome_.reset();
+  }
   char buf[64];
   std::snprintf(buf, sizeof(buf), "gripper=%.2f", open_fraction);
   command_log.emplace_back(buf);
   std::cout << "[stub] " << buf << "\n";
+}
+
+std::optional<GripperCloseOutcome> StubArmDriver::lastGripperCloseOutcome()
+    const {
+  return last_gripper_close_outcome_;
 }
 
 ArmState StubArmDriver::readState() { return state_; }

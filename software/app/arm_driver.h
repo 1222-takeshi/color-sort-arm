@@ -14,6 +14,7 @@
 #pragma once
 
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -47,6 +48,15 @@ int angleToSteps(double angle_deg, const JointCalibration& calibration = {});
 // Inverse of angleToSteps(), without clamping.
 double stepsToAngle(int steps, const JointCalibration& calibration = {});
 
+// How a closing setGripper() call ended, from existing position feedback.
+enum class GripperCloseOutcome {
+  kReachedClosed,
+  kStoppedShort,
+};
+
+// Stable log name for a GripperCloseOutcome.
+const char* gripperCloseOutcomeName(GripperCloseOutcome outcome);
+
 // Joint state held by the driver (virtual or real), all in degrees.
 struct ArmState {
   std::map<std::string, double> joints;  // one entry per jointIds() key
@@ -69,6 +79,10 @@ class ArmDriver {
   virtual void setWristRoll(double angle_deg) = 0;
   // Open/close the gripper (1.0 = fully open, 0.0 = fully closed).
   virtual void setGripper(double open_fraction) = 0;
+  // How the most recent closing setGripper() call ended, if reported.
+  virtual std::optional<GripperCloseOutcome> lastGripperCloseOutcome() const {
+    return std::nullopt;
+  }
   // Current (or last commanded) joint state.
   virtual ArmState readState() = 0;
 
@@ -88,10 +102,12 @@ class StubArmDriver : public ArmDriver {
   void moveJoints(const JointAngles& angles) override;
   void setWristRoll(double angle_deg) override;
   void setGripper(double open_fraction) override;
+  std::optional<GripperCloseOutcome> lastGripperCloseOutcome() const override;
   ArmState readState() override;
 
  private:
   ArmState state_;
+  std::optional<GripperCloseOutcome> last_gripper_close_outcome_;
 };
 
 }  // namespace arm

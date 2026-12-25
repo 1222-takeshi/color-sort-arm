@@ -61,12 +61,21 @@ struct SkippedTarget {
   std::string reason;
 };
 
+// Record-only observation of how the gripper close ended during a pick.
+struct GraspObservation {
+  int cycle = 0;                         // 1-based cycle index
+  std::string label;
+  std::pair<double, double> world_xy{};  // work-plane position [mm]
+  GripperCloseOutcome outcome = GripperCloseOutcome::kReachedClosed;
+};
+
 // Summary reported by runSortingCycles() on normal return.
 struct SortingRunReport {
   int cycles_run = 0;
   int objects_sorted = 0;
   CycleStopReason stop_reason = CycleStopReason::kCycleLimitReached;
   std::vector<SkippedTarget> skipped_unreachable{};
+  std::vector<GraspObservation> grasp_observations{};
 };
 
 // Run up to `cycles` cycles, each sorting a fresh set of detections from
@@ -76,12 +85,14 @@ struct SortingRunReport {
 // cycles of the same run. Targets whose pick or place waypoints have no
 // IK solution are skipped without commanding the driver, logged, and
 // recorded in `report->skipped_unreachable` while remaining reachable
-// detections continue. When a fresh capture has no sortable objects
-// (an empty scene, or only already-placed, unknown, invalid, or
-// unreachable detections), the loop stops cleanly with no motion for
-// that cycle instead of continuing or failing. If `report` is non-null,
-// it is populated on normal return. Throws std::invalid_argument if
-// cycles <= 0, InterruptedError, and whatever the provider throws.
+// detections continue. When the driver reports how a grasp close ended,
+// the outcome is logged and recorded in `report->grasp_observations`
+// without altering motion or sorting counts. When a fresh capture has no
+// sortable objects (an empty scene, or only already-placed, unknown,
+// invalid, or unreachable detections), the loop stops cleanly with no
+// motion for that cycle instead of continuing or failing. If `report` is
+// non-null, it is populated on normal return. Throws std::invalid_argument
+// if cycles <= 0, InterruptedError, and whatever the provider throws.
 int runSortingCycles(int cycles, const DetectionProvider& provider,
                      const PlaneCalibration& calib, ArmDriver& driver,
                      const ArmParams& params = kDefaultParams,

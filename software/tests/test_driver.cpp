@@ -884,6 +884,136 @@ void testNoResponseAndGarbledFaultsFailSafely() {
   }
 }
 
+void testGripperCloseOutcomeReachedClosedAndStoppedShort() {
+  CHECK(std::string(arm::gripperCloseOutcomeName(
+            arm::GripperCloseOutcome::kReachedClosed)) == "reached_closed");
+  CHECK(std::string(arm::gripperCloseOutcomeName(
+            arm::GripperCloseOutcome::kStoppedShort)) == "stopped_short");
+
+  FakeTransport bus = makeBus();
+  bus.positions[6] = arm::angleToSteps(90);
+  arm::Sts3215ArmDriver driver(bus, kTol, 1000, kPoll);
+  CHECK(!driver.lastGripperCloseOutcome().has_value());
+  driver.connect();
+  CHECK(!driver.lastGripperCloseOutcome().has_value());
+
+  // Opening does not record a close outcome.
+  driver.setGripper(1.0);
+  CHECK(!driver.lastGripperCloseOutcome().has_value());
+
+  // Closing all the way to the commanded closed position (within tolerance).
+  bus.stuck.insert(6);
+  const int closed = arm::angleToSteps(0);
+  bus.script[6] = {3072, 2600, closed + 22};  // 1.93 deg: inside kTol=2.0
+  driver.setGripper(0.0);
+  CHECK(driver.lastGripperCloseOutcome() ==
+        arm::GripperCloseOutcome::kReachedClosed);
+
+  // Preserved across non-gripper motion commands.
+  driver.moveJoints(arm::JointAngles{10, 45, 0, 0});
+  driver.setWristRoll(15);
+  CHECK(driver.lastGripperCloseOutcome() ==
+        arm::GripperCloseOutcome::kReachedClosed);
+
+  // Opening clears the previous close outcome.
+  bus.stuck.erase(6);
+  driver.setGripper(1.0);
+  CHECK(!driver.lastGripperCloseOutcome().has_value());
+
+  // Closing that stalls short of the commanded closed position.
+  bus.stuck.insert(6);
+  bus.script[6] = {3072, 2800, 2500, 2300};
+  driver.setGripper(0.0);
+  CHECK(driver.lastGripperCloseOutcome() ==
+        arm::GripperCloseOutcome::kStoppedShort);
+
+  // Non-finite input throws without mutating the recorded outcome.
+  CHECK(rejectsCommand(
+      [&] { driver.setGripper(std::numeric_limits<double>::quiet_NaN()); }));
+  CHECK(driver.lastGripperCloseOutcome() ==
+        arm::GripperCloseOutcome::kStoppedShort);
+
+  // A failed close (timeout) clears any previously recorded outcome.
+  bus.script.clear();
+  bus.stuck.erase(6);
+  arm::Sts3215ArmDriver short_timeout(bus, kTol, kTimeout, kPoll);
+  short_timeout.connect();
+  short_timeout.setGripper(1.0);
+  short_timeout.setGripper(0.0);
+  CHECK(short_timeout.lastGripperCloseOutcome() ==
+        arm::GripperCloseOutcome::kReachedClosed);
+  bus.stuck.insert(6);
+  bus.script[6] = restlessGripper();
+  CHECK(contains(errorOf([&] { short_timeout.setGripper(0.0); }), "timed out"));
+  CHECK(!short_timeout.lastGripperCloseOutcome().has_value());
+
+  // Commanding closed when already closed reports reached_closed; reconnect
+  // resets the recorded outcome.
+  bus.script.clear();
+  bus.stuck.erase(6);
+  bus.positions[6] = arm::angleToSteps(0);
+  short_timeout.setGripper(0.0);
+  CHECK(short_timeout.lastGripperCloseOutcome() ==
+        arm::GripperCloseOutcome::kReachedClosed);
+  short_timeout.disconnect();
+  short_timeout.connect();
+  CHECK(!short_timeout.lastGripperCloseOutcome().has_value());
+}
+
+void testGripperCloseOutcomeWithCalibratedEndpoints() {
+  for (const auto& ep : std::array<std::pair<int, int>, 2>{
+           {{1800, 2600}, {2600, 1800}}}) {
+    const int closed = ep.first;
+    const int open = ep.second;
+    const int step = closed < open ? 200 : -200;
+
+    FakeTransport bus = makeBus();
+    bus.positions[6] = open;
+    arm::Sts3215ArmDriver driver(bus, kTol, 1000, kPoll);
+    driver.setGripperEndpoints(closed, open);
+    driver.connect();
+
+    // Reached closed endpoint.
+    driver.setGripper(0.0);
+    CHECK(driver.lastGripperCloseOutcome() ==
+          arm::GripperCloseOutcome::kReachedClosed);
+
+    // Re-open clears outcome.
+    driver.setGripper(1.0);
+    CHECK(!driver.lastGripperCloseOutcome().has_value());
+
+    // Stopped short of closed endpoint.
+    bus.stuck.insert(6);
+    bus.script[6] = {open, open - step, open - 2 * step};
+    driver.setGripper(0.0);
+    CHECK(driver.lastGripperCloseOutcome() ==
+          arm::GripperCloseOutcome::kStoppedShort);
+  }
+}
+
+void testStubGripperCloseOutcome() {
+  arm::StubArmDriver stub;
+  CHECK(!stub.lastGripperCloseOutcome().has_value());
+  stub.connect();
+  CHECK(!stub.lastGripperCloseOutcome().has_value());
+  stub.setGripper(1.0);
+  CHECK(!stub.lastGripperCloseOutcome().has_value());
+  stub.setGripper(0.0);
+  CHECK(stub.lastGripperCloseOutcome() ==
+        arm::GripperCloseOutcome::kReachedClosed);
+  CHECK(rejectsCommand(
+      [&] { stub.setGripper(std::numeric_limits<double>::quiet_NaN()); }));
+  CHECK(stub.lastGripperCloseOutcome() ==
+        arm::GripperCloseOutcome::kReachedClosed);
+  stub.setGripper(1.0);
+  CHECK(!stub.lastGripperCloseOutcome().has_value());
+  stub.setGripper(0.0);
+  CHECK(stub.lastGripperCloseOutcome() ==
+        arm::GripperCloseOutcome::kReachedClosed);
+  stub.connect();
+  CHECK(!stub.lastGripperCloseOutcome().has_value());
+}
+
 }  // namespace
 
 int main() {
@@ -916,6 +1046,9 @@ int main() {
   testInvalidGripperEndpointsRejected();
   testGripperEndpointsStallAndDirection();
   testNoResponseAndGarbledFaultsFailSafely();
+  testGripperCloseOutcomeReachedClosedAndStoppedShort();
+  testGripperCloseOutcomeWithCalibratedEndpoints();
+  testStubGripperCloseOutcome();
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   if (g_failures == 0) std::printf("ALL TESTS PASSED\n");
   return g_failures == 0 ? 0 : 1;
