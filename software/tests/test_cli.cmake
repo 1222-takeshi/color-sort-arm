@@ -34,7 +34,8 @@ expect(2 "duplicate option: --synthetic"
 
 expect(2 "usage:" --unknown)
 expect(2 "usage:" --synthetic --unknown)
-expect(0 "sorting complete: 4 object" --synthetic)
+expect(0 "cycle 1 grasp: red @ mm.*: reached_closed.*sorting complete: 4 object\\(s\\) \\[grasp: 0 stopped_short, 4 reached_closed\\]"
+       --synthetic)
 expect(0 "sorting complete: 4 object" --synthetic --cycles 1)
 execute_process(COMMAND "${COLOR_SORT}" --synthetic
                         --calibration /nonexistent/plane.txt

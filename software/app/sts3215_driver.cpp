@@ -126,9 +126,11 @@ void Sts3215ArmDriver::connect() {
   }
   connected_ = true;
   torque_on_ = false;
+  last_gripper_close_outcome_.reset();
 }
 
 void Sts3215ArmDriver::disconnect() {
+  last_gripper_close_outcome_.reset();
   if (!connected_) return;
   for (const auto& entry : jointIds()) {
     transport_.write(
@@ -138,8 +140,8 @@ void Sts3215ArmDriver::disconnect() {
   connected_ = false;
 }
 
-void Sts3215ArmDriver::sendGoals(const std::vector<int>& commanded,
-                                 const double* stall_from_deg) {
+Sts3215ArmDriver::ArrivalOutcome Sts3215ArmDriver::sendGoals(
+    const std::vector<int>& commanded, const double* stall_from_deg) {
   if (!connected_) throw std::runtime_error("STS3215 driver not connected");
   if (!torque_on_) {
     for (const auto& entry : jointIds()) {
@@ -155,11 +157,11 @@ void Sts3215ArmDriver::sendGoals(const std::vector<int>& commanded,
     items.push_back({id, {kGoalAcc, le[0], le[1], 0, 0, 0, 0}});
   }
   transport_.write(sts::syncWritePacket(sts::kRegAcc, 7, items));
-  waitForArrival(commanded, stall_from_deg);
+  return waitForArrival(commanded, stall_from_deg);
 }
 
-void Sts3215ArmDriver::waitForArrival(const std::vector<int>& ids,
-                                      const double* stall_from_deg) {
+Sts3215ArmDriver::ArrivalOutcome Sts3215ArmDriver::waitForArrival(
+    const std::vector<int>& ids, const double* stall_from_deg) {
   const auto deadline = std::chrono::steady_clock::now() +
                         std::chrono::milliseconds(move_timeout_ms_);
   // Gripper positions since it started moving, for stall acceptance.
@@ -183,7 +185,7 @@ void Sts3215ArmDriver::waitForArrival(const std::vector<int>& ids,
                     entry.first.c_str(), error);
       lagging += text;
     }
-    if (lagging.empty()) return;
+    if (lagging.empty()) return ArrivalOutcome::kReachedGoal;
     if (stall_from_deg) {
       const double position = state.joints.at("gripper");
       moved = moved ||
@@ -200,7 +202,9 @@ void Sts3215ArmDriver::waitForArrival(const std::vector<int>& ids,
         const auto range = std::minmax_element(
             recent.begin(), recent.end(),
             [](const auto& a, const auto& b) { return a.second < b.second; });
-        if (range.second->second - range.first->second <= kStallRangeDeg) return;
+        if (range.second->second - range.first->second <= kStallRangeDeg) {
+          return ArrivalOutcome::kStalled;
+        }
       }
     }
     if (std::chrono::steady_clock::now() >= deadline) {
@@ -235,6 +239,7 @@ void Sts3215ArmDriver::setGripper(double open_fraction) {
   }
   open_fraction = std::max(0.0, std::min(1.0, open_fraction));
   if (!connected_) throw std::runtime_error("STS3215 driver not connected");
+  last_gripper_close_outcome_.reset();
   // Where this call starts from: gives the direction and the travel.
   const ArmState start = readState();
   if (gripper_endpoints_) {
@@ -251,7 +256,18 @@ void Sts3215ArmDriver::setGripper(double open_fraction) {
   // A jam while opening must not pass, or the object is carried away.
   const bool closing = open_fraction < start.gripper_open;
   const double start_deg = start.joints.at("gripper");
-  sendGoals({6}, closing ? &start_deg : nullptr);
+  const ArrivalOutcome outcome =
+      sendGoals({6}, closing ? &start_deg : nullptr);
+  if (closing || open_fraction == 0.0) {
+    last_gripper_close_outcome_ = outcome == ArrivalOutcome::kStalled
+                                      ? GripperCloseOutcome::kStoppedShort
+                                      : GripperCloseOutcome::kReachedClosed;
+  }
+}
+
+std::optional<GripperCloseOutcome> Sts3215ArmDriver::lastGripperCloseOutcome()
+    const {
+  return last_gripper_close_outcome_;
 }
 
 ArmState Sts3215ArmDriver::readState() {

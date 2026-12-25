@@ -475,6 +475,19 @@ int main(int argc, char** argv) {
     std::cout << ", " << report.skipped_unreachable.size()
               << " unreachable skipped";
   }
+  if (!report.grasp_observations.empty()) {
+    std::size_t stopped_short = 0;
+    std::size_t reached_closed = 0;
+    for (const auto& obs : report.grasp_observations) {
+      if (obs.outcome == arm::GripperCloseOutcome::kStoppedShort) {
+        ++stopped_short;
+      } else {
+        ++reached_closed;
+      }
+    }
+    std::cout << " [grasp: " << stopped_short << " stopped_short, "
+              << reached_closed << " reached_closed]";
+  }
   if (report.stop_reason == arm::CycleStopReason::kNoSortableObjects) {
     std::cout << " (stopped after cycle " << report.cycles_run
               << ": no sortable objects)";

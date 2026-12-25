@@ -78,9 +78,15 @@ class Sts3215ArmDriver : public ArmDriver {
   void moveJoints(const JointAngles& angles) override;
   void setWristRoll(double angle_deg) override;
   void setGripper(double open_fraction) override;
+  std::optional<GripperCloseOutcome> lastGripperCloseOutcome() const override;
   ArmState readState() override;
 
  private:
+  enum class ArrivalOutcome {
+    kReachedGoal,
+    kStalled,
+  };
+
   // Send the request, then collect status packets carrying `param_len`
   // bytes until `expect` arrive or the deadline passes. Other packets
   // (such as WRITE acknowledgements) are dropped. A positive
@@ -93,10 +99,10 @@ class Sts3215ArmDriver : public ArmDriver {
   // for the `commanded` servo IDs to arrive. `stall_from_deg` is for a
   // closing gripper alone: its position at the start of the call. If
   // set, a steady position after moving away from it also ends the wait.
-  void sendGoals(const std::vector<int>& commanded,
-                 const double* stall_from_deg = nullptr);
-  void waitForArrival(const std::vector<int>& ids,
-                      const double* stall_from_deg);
+  ArrivalOutcome sendGoals(const std::vector<int>& commanded,
+                           const double* stall_from_deg = nullptr);
+  ArrivalOutcome waitForArrival(const std::vector<int>& ids,
+                                const double* stall_from_deg);
   int goalSteps(int id) const { return goals_[id - 1]; }
   void setGoal(int id, double angle_deg) {
     goals_[id - 1] = angleToSteps(angle_deg, calibration_[id - 1]);
@@ -114,6 +120,7 @@ class Sts3215ArmDriver : public ArmDriver {
   };
   std::optional<GripperEndpoints> gripper_endpoints_;
   std::array<int, 6> goals_{2048, 2048, 2048, 2048, 2048, 2048};
+  std::optional<GripperCloseOutcome> last_gripper_close_outcome_;
   bool connected_ = false;
   bool torque_on_ = false;
 };

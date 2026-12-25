@@ -95,10 +95,11 @@ PickAndPlacePlan planPickAndPlace(const std::pair<double, double>& world_xy,
 
 bool pickAndPlaceImpl(ArmDriver& driver, const std::string& label,
                       const std::pair<double, double>& world_xy,
-                      const ArmParams& params,
+                      const ArmParams& params, int cycle,
                       std::pair<double, double>* placed_xy,
                       bool* motion_started,
-                      std::optional<std::string>* unreachable_reason) {
+                      std::optional<std::string>* unreachable_reason,
+                      std::optional<GripperCloseOutcome>* grasp_outcome) {
   const auto it = placePoses().find(label);
   if (it == placePoses().end()) {
     std::cerr << "warning: no placement spot defined for color: " << label
@@ -124,6 +125,12 @@ bool pickAndPlaceImpl(ArmDriver& driver, const std::string& label,
     driver.setGripper(1.0);
     driver.moveJoints(plan.pick_grasp);
     driver.setGripper(0.0);
+    if (const auto outcome = driver.lastGripperCloseOutcome()) {
+      if (grasp_outcome) *grasp_outcome = *outcome;
+      if (cycle > 0) std::cout << "cycle " << cycle << " ";
+      std::cout << "grasp: " << label << " @ mm(" << x << ", " << y
+                << "): " << gripperCloseOutcomeName(*outcome) << "\n";
+    }
     driver.moveJoints(plan.pick_approach);
     // Step boundary between the pick and place phases.
     if (interruptRequested()) throw InterruptedError();
@@ -153,7 +160,8 @@ CycleOutcome runSortingWithPlaced(
     const PlaneCalibration& calib, ArmDriver& driver, const ArmParams& params,
     const std::vector<PlacedTarget>& excluded_placed,
     std::vector<PlacedTarget>* newly_placed,
-    std::vector<SkippedTarget>* skipped_unreachable) {
+    std::vector<SkippedTarget>* skipped_unreachable,
+    std::vector<GraspObservation>* grasp_observations) {
   std::cout << detections.size() << " object(s) detected\n";
   CycleOutcome outcome;
   for (const Detection& det : detections) {
@@ -177,12 +185,17 @@ CycleOutcome runSortingWithPlaced(
     std::pair<double, double> placed_xy;
     bool motion_started = false;
     std::optional<std::string> unreachable_reason;
+    std::optional<GripperCloseOutcome> grasp_outcome;
     const bool placed =
-        pickAndPlaceImpl(driver, det.label, world_xy, params, &placed_xy,
-                         &motion_started, &unreachable_reason);
+        pickAndPlaceImpl(driver, det.label, world_xy, params, cycle, &placed_xy,
+                         &motion_started, &unreachable_reason, &grasp_outcome);
     if (unreachable_reason && skipped_unreachable) {
       skipped_unreachable->push_back(
           {cycle, det.label, world_xy, *unreachable_reason});
+    }
+    if (grasp_outcome && grasp_observations) {
+      grasp_observations->push_back(
+          {cycle, det.label, world_xy, *grasp_outcome});
     }
     if (placed || motion_started) outcome.had_sortable = true;
     if (placed) {
@@ -207,8 +220,8 @@ std::optional<std::pair<double, double>> placePosition(
 bool pickAndPlace(ArmDriver& driver, const std::string& label,
                   const std::pair<double, double>& world_xy,
                   const ArmParams& params) {
-  return pickAndPlaceImpl(driver, label, world_xy, params, nullptr, nullptr,
-                          nullptr);
+  return pickAndPlaceImpl(driver, label, world_xy, params, 0, nullptr, nullptr,
+                          nullptr, nullptr);
 }
 
 // Run the sorting for one set of detections; returns the number of
@@ -217,7 +230,7 @@ int runSorting(const std::vector<Detection>& detections,
                const PlaneCalibration& calib, ArmDriver& driver,
                const ArmParams& params) {
   return runSortingWithPlaced(1, detections, calib, driver, params, {}, nullptr,
-                              nullptr)
+                              nullptr, nullptr)
       .done;
 }
 
@@ -235,7 +248,8 @@ int runSortingCycles(int cycles, const DetectionProvider& provider,
     std::vector<PlacedTarget> newly_placed;
     const CycleOutcome outcome = runSortingWithPlaced(
         result.cycles_run, detections, calib, driver, params, excluded_placed,
-        &newly_placed, &result.skipped_unreachable);
+        &newly_placed, &result.skipped_unreachable,
+        &result.grasp_observations);
     if (interruptRequested()) throw InterruptedError();
     result.objects_sorted += outcome.done;
     for (const PlacedTarget& target : newly_placed) {
