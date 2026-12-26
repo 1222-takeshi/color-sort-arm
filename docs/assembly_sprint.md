@@ -26,7 +26,7 @@ Unknown screw lengths, torque ratings, or unmeasured quantities are marked
 
 ### Missing / Blockers for Final Assembly (NOT in ledger)
 
-Payment on AliExpress is postponed, so the following are **not on hand**:
+Payment for the STS3215 parts is postponed to 2027, so the following are **not on hand**:
 
 - **6× STS3215-C001 (7.4 V, 1:345 gearing) serial bus servos**
 - **Waveshare bus servo adapter**
@@ -289,8 +289,10 @@ STS3215 servos and Waveshare bus adapter; all other steps can proceed now.
   1. Keep all screws, horns, and tools in a separate adult-only tray out of
      reach.
   2. Have the 3-year-old hand each large printed part to the adult in build
-     order as requested: base stack → `Rotation_Pitch` → `Under_arm` →
-     `Upper_arm` → `Wrist_Roll_Pitch` → `Wrist_Roll_Follower` → `Moving_Jaw`.
+     order as requested: base stack (`Base`, `Motor_holder_SO101_Base`,
+     `WaveShare_Mounting_Plate`) → `Rotation_Pitch` → `Under_arm` →
+     `Upper_arm` → `Motor_holder_SO101_Wrist` → `Wrist_Roll_Pitch` →
+     `Wrist_Roll_Follower` → `Moving_Jaw`.
 - **Check points**:
   - [ ] Parts handed in order; no small hardware or powered cables in the
         child's area.
@@ -301,9 +303,10 @@ STS3215 servos and Waveshare bus adapter; all other steps can proceed now.
   screws (lengths check-on-site), drivers/hex keys.
 - **Actions**:
   1. Power OFF throughout. Assemble in [assembly.md](assembly.md) Phase B
-     order: base stack (`Base` + `Motor_holder_Base` + `WaveShare_Mounting_Plate`
-     with adapter seated) → shoulder (`Rotation_Pitch`) → `Under_arm` → elbow
-     → `Upper_arm` → wrist pitch (`Wrist_Roll_Pitch`) → wrist roll
+     order: base stack (`Base` + `Motor_holder_SO101_Base` +
+     `WaveShare_Mounting_Plate` with adapter seated) → shoulder
+     (`Rotation_Pitch`) → `Under_arm` → elbow → `Upper_arm` → wrist pitch
+     (`Motor_holder_SO101_Wrist` + `Wrist_Roll_Pitch`) → wrist roll
      (`Wrist_Roll_Follower`) → gripper (`Moving_Jaw`).
   2. At each joint: seat servo without forcing; press horn onto the Phase A
      2048 paint marks aligned to the reference pose (links straight forward,
