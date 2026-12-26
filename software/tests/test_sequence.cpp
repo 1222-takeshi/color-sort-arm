@@ -1068,6 +1068,94 @@ struct FakeClock {
   }
 };
 
+void testLongRunMixedSortingCycles() {
+  constexpr int kActiveCycles = 32;
+  constexpr int kEmptyCycle = kActiveCycles + 1;
+  const auto calib = makeCalib();
+  const auto red_place = arm::placePosition("red");
+  CHECK(red_place.has_value());
+  if (!red_place) return;
+
+  const auto placed_red =
+      detectionAt(calib, "red", red_place->first, red_place->second);
+  std::vector<std::vector<arm::Detection>> frames;
+  std::vector<arm::GripperCloseOutcome> outcomes;
+  std::ostringstream expected_log;
+  for (int i = 0; i < kActiveCycles; ++i) {
+    const bool red_pick = i % 2 == 0;
+    std::vector<arm::Detection> frame;
+    // Keep the first placed red object visible throughout the run.
+    if (i > 0) frame.push_back(placed_red);
+    frame.push_back(detectionAt(calib, "red", 600.0, i));
+    frame.push_back(detectionAt(calib, red_pick ? "red" : "blue", 170.0 + i,
+                                red_pick ? -40.0 : 25.0));
+    frames.push_back(std::move(frame));
+    outcomes.push_back(red_pick ? arm::GripperCloseOutcome::kStoppedShort
+                                : arm::GripperCloseOutcome::kReachedClosed);
+    expected_log << (i == 0 ? 2 : 3) << " object(s) detected\n";
+    if (i > 0) expected_log << "skipping placed: red\n";
+  }
+  frames.emplace_back();
+  expected_log << "0 object(s) detected\ncycle " << kEmptyCycle
+               << ": no sortable objects; stopping\n";
+
+  size_t fetched = 0;
+  FakeGraspDriver driver(outcomes);
+  FakeClock clock;
+  arm::SortingCycleOptions options;
+  options.clock = clock.clock();
+  arm::SortingRunReport run_report;
+  ScopedStreamCapture capture;
+  CHECK(arm::runSortingCycles(
+            kEmptyCycle + 1,
+            [&] {
+              CHECK(driver.calls.size() == fetched * 9);
+              return frames.at(fetched++);
+            },
+            calib, driver, arm::kDefaultParams, &run_report, options) ==
+        kActiveCycles);
+  CHECK(fetched == kEmptyCycle);
+  CHECK(run_report.cycles_run == kEmptyCycle);
+  CHECK(run_report.objects_sorted == kActiveCycles);
+  CHECK(run_report.stop_reason == arm::CycleStopReason::kNoSortableObjects);
+  CHECK(driver.calls.size() == kActiveCycles * 9);
+
+  std::istringstream output(capture.out());
+  std::ostringstream cycle_log;
+  for (std::string line; std::getline(output, line);) {
+    if (line.find("skipping placed: ") == 0) {
+      cycle_log << line.substr(0, line.find(" @")) << '\n';
+    } else if (line.find(" object(s) detected") != std::string::npos ||
+               line.find(": no sortable objects; stopping") !=
+                   std::string::npos) {
+      cycle_log << line << '\n';
+    }
+  }
+  CHECK(cycle_log.str() == expected_log.str());
+
+  CHECK(run_report.skipped_unreachable.size() == kActiveCycles);
+  CHECK(run_report.grasp_observations.size() == kActiveCycles);
+  if (run_report.skipped_unreachable.size() != kActiveCycles ||
+      run_report.grasp_observations.size() != kActiveCycles) return;
+  for (int i = 0; i < kActiveCycles; ++i) {
+    CHECK(isFullSequence(driver.calls, i * 9));
+    const auto& skipped = run_report.skipped_unreachable[i];
+    CHECK(skipped.cycle == i + 1);
+    CHECK(skipped.label == "red");
+    CHECK(std::fabs(skipped.world_xy.first - 600.0) < 1e-6);
+    CHECK(std::fabs(skipped.world_xy.second - i) < 1e-6);
+    CHECK(skipped.reason.find("pick approach") != std::string::npos);
+
+    const auto& grasp = run_report.grasp_observations[i];
+    CHECK(grasp.cycle == i + 1);
+    CHECK(grasp.label == (i % 2 == 0 ? "red" : "blue"));
+    CHECK(std::fabs(grasp.world_xy.first - (170.0 + i)) < 1e-6);
+    CHECK(std::fabs(grasp.world_xy.second - (i % 2 == 0 ? -40.0 : 25.0)) <
+          1e-6);
+    CHECK(grasp.outcome == outcomes[i]);
+  }
+}
+
 class TimelineDriver : public RecordingDriver {
  public:
   explicit TimelineDriver(std::vector<std::string>& events) : events_(events) {}
@@ -1353,6 +1441,7 @@ int main() {
   testPartiallyUnreachableNeverCommanded();
   testGraspObservationBothOutcomesPreserveBehavior();
   testGraspObservationMixedAcrossCyclesAndSkips();
+  testLongRunMixedSortingCycles();
   testSettleWaitOccursAfterRetreatAndBeforeCapture();
   testInterruptDuringSettleWaitStopsPromptly();
   testZeroSettleWaitDisablesWait();
