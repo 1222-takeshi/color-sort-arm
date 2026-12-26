@@ -53,6 +53,19 @@ With Python 3.8 or newer, `aim_harness_tests` also runs the
 The opt-in `vision_harness` test (`-DENABLE_VISION_HARNESS=ON`, needs OpenCV,
 NumPy and Pillow) runs the [vision-to-pick harness](../tools/vision_harness/README.md#run-through-ctest-opt-in).
 
+To run all software rehearsal suites (synthetic sorting, bus fault injection,
+and vision batch evaluation when OpenCV, NumPy, and Pillow are available) in
+one command and write one aggregated JSON report:
+
+```sh
+python3 ../tools/run_rehearsal.py --bin build/color_sort --output rehearsal_report.json
+```
+
+Pass `--vision-bin` if OpenCV is built in a separate binary and
+`--vision-python` for a Python environment with NumPy and Pillow; unavailable
+vision prerequisites are recorded as `SKIP` with a clear note rather than
+failing the rehearsal.
+
 For real images (OpenCV build only):
 
 ```sh

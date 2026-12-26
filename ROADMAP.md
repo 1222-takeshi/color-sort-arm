@@ -45,6 +45,8 @@ merge.
 
 ## M5 - End-to-end sorting
 
+- [x] One-command software rehearsal report for synthetic sorting, bus
+  fault injection, and vision batch evaluation (#194)
 - [x] Bounded detect -> pick -> place cycles via `--cycles`, with a new
   capture request per camera cycle, a configurable post-retreat settle
   wait (`--settle-ms`), excluding successfully placed positions from

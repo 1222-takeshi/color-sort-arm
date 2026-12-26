@@ -140,6 +140,9 @@ if(Python3_FOUND)
            COMMAND Python3::Interpreter
                    "${CMAKE_CURRENT_SOURCE_DIR}/../tools/aim_harness/grade.py"
                    $<TARGET_FILE:aim_demo>)
+  add_test(NAME rehearsal_runner_tests
+           COMMAND Python3::Interpreter -B -m unittest discover -s tools -p test_rehearsal.py
+           WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/..")
 endif()
 
 if(ENABLE_VISION_HARNESS)
