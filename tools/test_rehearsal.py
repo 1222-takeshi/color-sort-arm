@@ -11,15 +11,16 @@ import run_rehearsal
 
 
 class RehearsalTest(unittest.TestCase):
-    def run_rehearsal(self, responses, *, missing_vision=False):
+    def run_rehearsal(self, responses, *, vision_bin=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             binary = root / "color_sort"
             binary.touch(mode=0o755)
             output = root / "report.json"
             args = ["--bin", str(binary), "--output", str(output)]
-            if missing_vision:
-                args += ["--vision-bin", str(root / "missing")]
+            if vision_bin is not None:
+                vision_path = vision_bin(root) if callable(vision_bin) else vision_bin
+                args += ["--vision-bin", str(vision_path)]
             results = [subprocess.CompletedProcess([], code, stdout=log)
                        for code, log in responses]
             with patch.object(subprocess, "run", side_effect=results) as run, \
@@ -35,10 +36,14 @@ class RehearsalTest(unittest.TestCase):
                          ["synthetic_sorting", "bus_fault_injection", "vision_batch"])
         return status, report, commands, console.getvalue()
 
-    def test_failure_and_missing_vision_are_aggregated(self):
-        status, report, _, console = self.run_rehearsal(
-            [(1, "synthetic failed"), (0, "fault check passed")], missing_vision=True)
+    def test_failure_and_skipped_vision_are_aggregated(self):
+        status, report, _, console = self.run_rehearsal([
+            (1, "synthetic failed"),
+            (0, "fault check passed"),
+            (1, "this build has no OpenCV support; --image is unavailable (use --synthetic)"),
+        ])
         self.assertEqual(status, 1)
+        self.assertEqual(report["verdict"], "FAIL")
         self.assertEqual(report["totals"], {"suites": 3, "pass": 1, "fail": 1,
                                             "error": 0, "skip": 1})
         failed, passed, skipped = report["suites"]
@@ -46,8 +51,49 @@ class RehearsalTest(unittest.TestCase):
                          ("FAIL", 1, "synthetic failed"))
         self.assertEqual((passed["outcome"], passed["exit_code"]), ("PASS", 0))
         self.assertEqual((skipped["outcome"], skipped["exit_code"]), ("SKIP", None))
-        self.assertIn("missing", skipped["note"])
+        self.assertIn("OpenCV", skipped["note"])
         self.assertIn(skipped["note"], console)
+
+    def test_explicit_vision_bin_missing_or_non_executable_returns_error(self):
+        def make_non_executable(root):
+            path = root / "not_executable"
+            path.touch()
+            path.chmod(0o644)
+            return path
+
+        cases = [
+            ("missing", lambda root: root / "missing", "missing"),
+            ("non_executable", make_non_executable, "not executable"),
+            ("directory", lambda root: root, "not executable"),
+        ]
+        for label, factory, note_fragment in cases:
+            with self.subTest(case=label):
+                status, report, _, console = self.run_rehearsal(
+                    [(0, ""), (0, "")], vision_bin=factory)
+                self.assertEqual(status, 2)
+                self.assertEqual(report["verdict"], "ERROR")
+                self.assertEqual(report["totals"], {"suites": 3, "pass": 2, "fail": 0,
+                                                    "error": 1, "skip": 0})
+                vision = report["suites"][2]
+                self.assertEqual((vision["outcome"], vision["exit_code"]), ("ERROR", None))
+                self.assertIn(note_fragment, vision["note"])
+                self.assertIn(vision["note"], console)
+
+    def test_default_auto_detected_vision_absence_skips(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            missing = root / "missing"
+            non_exec = root / "not_executable"
+            non_exec.touch()
+            non_exec.chmod(0o644)
+
+            missing_result = run_rehearsal.run_vision_batch(missing, "python3", [50])
+            non_exec_result = run_rehearsal.run_vision_batch(non_exec, "python3", [50])
+
+        self.assertEqual((missing_result["outcome"], missing_result["exit_code"]), ("SKIP", None))
+        self.assertIn("missing", missing_result["note"])
+        self.assertEqual((non_exec_result["outcome"], non_exec_result["exit_code"]), ("SKIP", None))
+        self.assertIn("not executable", non_exec_result["note"])
 
     def test_build_without_opencv_skips_vision_without_failing(self):
         status, report, commands, _ = self.run_rehearsal([

@@ -53,12 +53,13 @@ def run_suite(name, cmd):
     return suite_result(name, outcome_for_exit(proc.returncode), proc.returncode, proc.stdout or "")
 
 
-def run_vision_batch(vision_bin, vision_python, seeds):
+def run_vision_batch(vision_bin, vision_python, seeds, explicit_vision_bin=False):
     name = "vision_batch"
+    missing_outcome = "ERROR" if explicit_vision_bin else "SKIP"
     if not vision_bin.exists():
-        return suite_result(name, "SKIP", note=f"vision binary missing: {vision_bin}")
+        return suite_result(name, missing_outcome, note=f"vision binary missing: {vision_bin}")
     if not vision_bin.is_file() or not os.access(vision_bin, os.X_OK):
-        return suite_result(name, "SKIP", note=f"vision binary not executable: {vision_bin}")
+        return suite_result(name, missing_outcome, note=f"vision binary not executable: {vision_bin}")
 
     with tempfile.TemporaryDirectory(prefix="rehearsal-vision-") as temp_dir:
         temp = Path(temp_dir)
@@ -174,7 +175,10 @@ def main(argv=None):
             "bus_fault_injection",
             [sys.executable, "-B", str(FAULT_CHECK_SCRIPT), "--bin", str(binary)],
         ),
-        run_vision_batch(vision_bin, args.vision_python, args.seeds),
+        run_vision_batch(
+            vision_bin, args.vision_python, args.seeds,
+            explicit_vision_bin=args.vision_bin is not None,
+        ),
     ]
     report = aggregate(suites)
     try:
