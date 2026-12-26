@@ -146,3 +146,29 @@ plate plus the case plus the front slack: WALL + CASE_D + 1.0 =
 3.0 + 12.6 + 1.0 = 16.6 mm. Width, height and the other two parts
 are unchanged. Nothing has been printed, so this depth has not been
 checked on a printed part.
+
+## Servo lead-wire clearance check
+
+Background: raised by the owner on 2026-12-26 when fitting a real SG90
+into a body-only gauge.
+
+Check points for design and assembly review (dimensions and CAD are
+unchanged):
+
+- **Lead exit direction and position vs. neighbours**: confirm which
+  side and height on the SG90 body the lead exits from, and check its
+  position against adjacent walls, flange ears, base plate, pole top,
+  tilt arm, or camera holder in the mounted orientation.
+- **Clearance space, groove, or opening near the exit**: verify there
+  is dedicated clearance (space, groove, slot, or opening) beside the
+  exit so the servo seats flush without crushing or displacing the
+  wire root.
+- **Bend radius (no sharp folds)**: confirm the wire can leave the exit
+  in a gentle curve with no sharp folds or kinks against pocket walls,
+  lips, or mounting faces.
+- **Assembly threading order**: verify whether the lead and 3-pin
+  connector must be threaded through a pocket, base opening, or pole
+  channel before seating the servo or fastening adjacent parts.
+- **Full pan/tilt motion range**: sweep both pan and tilt across their
+  full travel with leads routed and check for interference, pulling
+  taut, or pinching against moving parts and edges.
