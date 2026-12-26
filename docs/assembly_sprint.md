@@ -182,7 +182,8 @@ STS3215 servos and Waveshare bus adapter; all other steps can proceed now.
      `13_cam_tilt_arm_v2`, and `14_pole_segment_70` segments as needed for
      ~200 mm camera height — check-on-site).
   4. Dry-fit the 9 g servos in the pan base and tilt arm pockets; confirm
-     flange ears sit flat (check-on-site per [pan_tilt_mount.md](pan_tilt_mount.md)).
+     flange ears sit flat and verify servo lead-wire clearance (check-on-site
+     per [pan_tilt_mount.md](pan_tilt_mount.md#servo-lead-wire-clearance-check)).
 - **Check points**:
   - [ ] Board seats cleanly on the four front corner ledges; lens barrel
         protrudes through the 12 mm aperture and holder window; LED window
@@ -346,8 +347,10 @@ STS3215 servos and Waveshare bus adapter; all other steps can proceed now.
 - **Check points**:
   - [ ] Lens barrel protrudes cleanly through holder window; case sits flush.
   - [ ] Tilt `−10°` pitches camera DOWN.
-  - [ ] Hand-swing across full pan/tilt travel with power cable routed shows no
-        pulling, pinching, or fouling against pole/arm.
+  - [ ] Servo lead-wire clearance checks pass
+        ([pan_tilt_mount.md](pan_tilt_mount.md#servo-lead-wire-clearance-check)),
+        and hand-swing across full pan/tilt travel with servo leads and power
+        cable routed shows no pulling, pinching, or fouling against pole/arm.
 
 ### Step 11 `[adult-only]` — Phase D: Final wiring & pre-power checklist (POWER OFF) *(Arm bus BLOCKED until servos & adapter arrive)*
 - **Required items**: Assembled arm + mount, Bridge Pico (`BRIDGE`), Pan-tilt
