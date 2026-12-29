@@ -172,3 +172,36 @@ unchanged):
 - **Full pan/tilt motion range**: sweep both pan and tilt across their
   full travel with leads routed and check for interference, pulling
   taut, or pinching against moving parts and edges.
+
+## SG90 pocket cross-check against catalog values (#203)
+
+`cad/pan_tilt.py` defines only the pocket (`SG_POCKET_L` = 23.2,
+`SG_POCKET_W` = 12.6). The SG90-class body values (22.2 x 11.8 mm,
+height ~31 mm incl. flange) are the ones recorded in the assumption
+table above; the script does not define them.
+
+| Item [mm] | Catalog-class body | Script pocket | Pocket minus body | Status |
+|---|---|---|---|---|
+| Length | 22.2 | 23.2 | 1.0 total (0.5 per side if centered) | needs-real-measurement |
+| Width | 11.8 | 12.6 | 0.8 total (0.4 per side if centered) | needs-real-measurement |
+| Height incl. flange | ~31 | not defined | not comparable | needs-real-measurement |
+
+The "pocket minus body" column is design clearance on paper, not a
+measured error.
+
+- **Catalog values are not measurements.** A matching pocket does not
+  show that a real servo fits.
+- **No measured SG90 dimensions are recorded in this repo**, so there is
+  nothing to compare them with yet. The measured notes above cover the
+  camera case, and the lead-wire check records no numbers.
+- When a measurement is recorded, any difference over 0.5 mm from the
+  values above must be flagged as needs-real-measurement and measured
+  again before it is used.
+- **Do not change the CAD on catalog data alone.** This check changes
+  no CAD.
+- The electronic-parts-3d model files were not consulted for this check,
+  and no value here is taken from them.
+
+Parts dataset credit: Electronic Parts 3D Library by sin1's studio
+(CC BY 4.0, https://creativecommons.org/licenses/by/4.0/). No data from
+the library is modified or redistributed here.
