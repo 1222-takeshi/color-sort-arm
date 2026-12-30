@@ -66,6 +66,13 @@ Pass `--vision-bin` if OpenCV is built in a separate binary and
 vision prerequisites are recorded as `SKIP` with a clear note rather than
 failing the rehearsal.
 
+To summarise a directory of saved reports (per-suite outcome counts and trend,
+in file-name order with numbers compared numerically):
+
+```sh
+python3 ../tools/rehearsal_trend.py path/to/reports
+```
+
 For real images (OpenCV build only):
 
 ```sh
