@@ -143,6 +143,9 @@ if(Python3_FOUND)
   add_test(NAME rehearsal_runner_tests
            COMMAND Python3::Interpreter -B -m unittest discover -s tools -p test_rehearsal.py
            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/..")
+  add_test(NAME rehearsal_trend_tests
+           COMMAND Python3::Interpreter -B -m unittest discover -s tools -p test_rehearsal_trend.py
+           WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/..")
 endif()
 
 if(ENABLE_VISION_HARNESS)
