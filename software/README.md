@@ -66,12 +66,46 @@ Pass `--vision-bin` if OpenCV is built in a separate binary and
 vision prerequisites are recorded as `SKIP` with a clear note rather than
 failing the rehearsal.
 
-To summarise a directory of saved reports (per-suite outcome counts and trend,
-in file-name order with numbers compared numerically):
+### Trend over repeated runs
+
+Save each run under its own name in one directory, then summarise that
+directory. From `software/`:
 
 ```sh
-python3 ../tools/rehearsal_trend.py path/to/reports
+for i in 1 2 3; do
+  python3 ../tools/run_rehearsal.py --bin build/color_sort --output rehearsal_reports/run_$i.json
+done
+python3 ../tools/rehearsal_trend.py rehearsal_reports
 ```
+
+Reusing a file name overwrites that report, so use new numbers for later runs.
+Sample output without OpenCV (`vision_batch` is skipped):
+
+```text
+Reports: 3 valid, 0 invalid (skipped)
+Run order:
+  1. run_1.json: PASS
+  2. run_2.json: PASS
+  3. run_3.json: PASS
+Suites (trend follows run order, - = not in report):
+  bus_fault_injection: 3 PASS, 0 FAIL, 0 ERROR, 0 SKIP; passed 3 of 3
+    trend: PASS PASS PASS
+  synthetic_sorting: 3 PASS, 0 FAIL, 0 ERROR, 0 SKIP; passed 3 of 3
+    trend: PASS PASS PASS
+  vision_batch: 0 PASS, 0 FAIL, 0 ERROR, 3 SKIP; passed 0 of 3
+    trend: SKIP SKIP SKIP
+```
+
+- Run order is the file-name order with numbers compared numerically
+  (`run_2` before `run_10`); reports carry no timestamp.
+- Each run is listed with its overall verdict. A run whose only non-passing
+  suites are `SKIP` still has the verdict `PASS`.
+- Each suite shows outcome counts, the number of passes among the reports that
+  include it, and its outcomes in run order.
+- Only `*.json` files directly in the directory are read. Invalid ones are
+  listed and skipped.
+- The summary gives no pass/fail verdict: it exits 0 if at least one report
+  is valid and 2 otherwise.
 
 For real images (OpenCV build only):
 
