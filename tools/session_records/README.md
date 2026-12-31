@@ -35,6 +35,54 @@ For each PING ID list, include only IDs that responded to the check. Use
 `[]` if the check was performed and none responded. Use joint names from
 the servo entries for the load axes and arrival timeouts.
 
+## Recording notes
+
+### Step 3 not run or interrupted
+
+- **Not run** (the command was never started): set `step_3.run` to `false`,
+  leave the other `step_3` fields at their defaults, and put any reason in the
+  top-level `notes`.
+- **Interrupted** (started, then stopped): set `step_3.run` to `true` and write
+  where and why it stopped in `step_3.settling_notes`. Keep any partial stdout,
+  and leave `exit_code` or `wall_time_s` null if it was not captured. If a
+  [stop condition](../../docs/bench_session_1.md#stop-conditions-any-step)
+  caused the stop, record that under `stop_conditions` too.
+
+### Transcribing a photo of the paper table
+
+The [paper table](../../docs/bench_session_1.md#step-1-per-servo-loop-six-times-1)
+has the columns ID, Joint, Marking C001, Direction (+20 deg), and Notes.
+Marking C001, Direction, and Notes go to `c001_7_4v_marking`,
+`plus_20_deg_direction`, and `notes` of the matching servo entry.
+
+- Copy what the photo shows. Do not fill a gap from memory, from neighbouring
+  rows, or from the expected value.
+- If a cell cannot be read, leave its JSON field `null` and mark it in that
+  servo's `notes`, for example `Direction [unreadable]` or `Notes [0/O?]`.
+  Do not put a symbol in a boolean or direction field. Mark an empty cell
+  `[blank on paper]` so it is distinct from an unreadable one.
+- Keep the photo and enter its filename in `attachments.phase_a_photo_file`.
+
+### Cables and tape after the load test
+
+Record what is visible in `power.notes`, before touching the chain if
+possible:
+
+- cable slack or a shift from where it was taped, with its location;
+- cable twist, kink, or rubbing contact;
+- tape lifting at an edge or over an area.
+
+Say whether each was seen, not seen, or not checked. Do not pull the cables, or
+peel or press the tape, to find out how far it has come loose.
+
+Then do the hand heat check
+([power check](../../docs/power_check.md#pre-registered-pass-criteria),
+criterion 4) and record it in `heat_check_clear`. Set the bench PSU current
+limit back to about 1 A, as in
+[P2 of the assembly runbook](../../docs/assembly_runbook.md#p2-74-v-rail-gates-30-min).
+`current_limit_a` keeps the load-test setting; note the restore in
+`power.notes`.
+
 ## Guided recording (Japanese CLI)
 
 To fill in a version 2 record interactively with Japanese prompts, minimal
