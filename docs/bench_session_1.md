@@ -13,7 +13,9 @@ minutes; every step names the document that governs it.
 - [ ] 6x STS3215 + bus adapter arrived; markings checked (below).
 - [ ] Bench PSU (LONGWEI), multimeter, host PC with this repo.
 - [ ] Bridge Pico flashed (firmware/bridge_pico) and labelled
-      BRIDGE; USB cable for it.
+      BRIDGE; USB cable for it. To avoid plugging in the wrong board,
+      see docs/wiring.md "Pre-power checklist": label the Picos BRIDGE
+      and PAN-TILT, and connect only one at a time while flashing.
 - [ ] Tape + marker for labels, paint pen for center marks.
 - [ ] docs/wiring.md pre-power checklist, section 1 (supplies
       standalone) done: PSU 7.40 V unloaded at its own terminals,
@@ -69,6 +71,10 @@ Servos still loose and secured. Run:
 
 This drives the full sort sequence through the real bridge and
 driver against the real servos, including the arrival waits.
+Keep `--port`: without it the command is a dry run on the stub
+driver, and its time is not comparable.
+Wall time starts when you launch the command (press Enter) and ends
+when the process exits.
 Record: exit code, the full stdout, total wall time, and any
 arrival timeout (the error names the joint). This log is also the
 first input to the arrival-tuning record (harness candidate C2):
