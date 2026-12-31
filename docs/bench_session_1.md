@@ -84,6 +84,9 @@ first input to the arrival-tuning record (harness candidate C2):
 note any joint that needed noticeably longer to settle, by
 watching the run.
 
+If interrupted, including a break without a fault: cut PSU power
+at the break and record how far the run got.
+
 ## Stop conditions (any step)
 
 Stop the session if any of these occurs:
@@ -96,9 +99,13 @@ Stop the session if any of these occurs:
 Power off first, record afterwards:
 
 1. Switch off the output of the bench PSU.
-2. Confirm the stop, both checks required: look (PSU output is off,
-   nothing moves) and touch (turn the joints gently by hand and
-   feel no holding torque; keep off a hot servo case).
+2. Confirm the stop with both checks. Visually verify that the PSU
+   output is off and nothing moves. Keep hands out from under the arm
+   and make sure the parts are supported against sag or drop. From
+   the side, apply light fingertip pressure to a cool horn or link
+   to feel for residual holding torque, following
+   [the stop confirmation procedure](stop_behavior.md#stop-confirmation-and-restart-policy-decided-2026-12-31).
+   Avoid hot servo cases and never force a geared servo to turn.
 3. Record what happened.
 
 Do not repeat ID writes blindly on a silent servo - that is a

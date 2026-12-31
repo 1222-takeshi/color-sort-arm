@@ -31,7 +31,13 @@ is a possible #8 hardening item, not current behavior.
 - On any fault, torque goes off unconditionally (reaffirms the rule
   above). Where the host cannot deliver torque-off, switch off the
   PSU output.
-- After a fault stop, confirm it with both checks: look, and feel by
-  hand that no torque is held. One check alone is not enough.
+- After a fault stop, confirm it with both checks: look for motion
+  to stop, then feel for residual holding torque. Keep hands out from
+  under the arm and ensure it is supported against sag or drop before
+  touching it. From the side, apply light fingertip pressure to a
+  cool horn or link and feel whether it yields under that pressure.
+  Avoid hot servo cases and never force a geared servo to turn.
+  If the check cannot be made safely or the result is unclear, leave
+  the stop unconfirmed and keep power off.
 - Restart is manual only, after the operator has checked the arm and
   bench in person. Nothing restarts automatically.
