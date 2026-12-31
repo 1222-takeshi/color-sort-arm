@@ -49,17 +49,26 @@ column:
 | 5 | wrist roll | | | |
 | 6 | gripper | | | |
 
+If interrupted: cut PSU power at the break. Note the last step
+confirmed done for that servo; write anything uncertain as
+"unconfirmed", not done. If an ID write was interrupted and the
+servo does not answer, do not write again: report first and stop.
+
 ## Step 2: chain power gates (#2)
 
 Chain all six in ID order on the bench, laid out and taped so
-they cannot walk or tangle cables. Then docs/power_check.md,
-unchanged criteria:
+they cannot walk or tangle cables. Before applying power, trace
+the wiring by hand and confirm the order runs ID 1 to 6. Then
+docs/power_check.md, unchanged criteria:
 
 1. No-load far-end voltage 7.35-7.45 V.
 2. PING all six through the bridge Pico; one SYNC_READ answered by
    all six.
 3. 30 s 3-axis load: far-end >= 6.8 V, no voltage error bits, no
    lost PINGs, drift <= 0.1 V, heat check by hand afterwards.
+
+If interrupted: cut PSU power at the break and note which gates
+were completed.
 
 ## Step 3: first motion against the real bus (#5/#6 first contact)
 
@@ -77,12 +86,24 @@ watching the run.
 
 ## Stop conditions (any step)
 
-Stop the session, cut PSU power, and record what happened if:
-a servo gets hot to the touch, the PSU enters current limiting
-with no load commanded, a voltage error bit appears outside the
-load gate, or a servo stops answering PING after its ID write.
+Stop the session if any of these occurs:
+
+- a servo gets hot to the touch;
+- the PSU enters current limiting with no load commanded;
+- a voltage error bit appears outside the load gate;
+- a servo stops answering PING after its ID write.
+
+Power off first, record afterwards:
+
+1. Switch off the output of the bench PSU.
+2. Confirm the stop, both checks required: look (PSU output is off,
+   nothing moves) and touch (turn the joints gently by hand and
+   feel no holding torque; keep off a hot servo case).
+3. Record what happened.
+
 Do not repeat ID writes blindly on a silent servo - that is a
-report-first fault.
+report-first fault. Restart only by hand, after you have checked
+the bench in person (docs/stop_behavior.md).
 
 ## Send back after the session
 

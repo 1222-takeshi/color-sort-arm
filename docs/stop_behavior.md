@@ -25,3 +25,13 @@ on (overheat / overload) is the worse failure.
 Not covered: SIGTERM and host sleep/suspend are treated as
 communication loss. A watchdog on the Pico bridge (host heartbeat)
 is a possible #8 hardening item, not current behavior.
+
+## Stop confirmation and restart (policy, decided 2026-12-31)
+
+- On any fault, torque goes off unconditionally (reaffirms the rule
+  above). Where the host cannot deliver torque-off, switch off the
+  PSU output.
+- After a fault stop, confirm it with both checks: look, and feel by
+  hand that no torque is held. One check alone is not enough.
+- Restart is manual only, after the operator has checked the arm and
+  bench in person. Nothing restarts automatically.
