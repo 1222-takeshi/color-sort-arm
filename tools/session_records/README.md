@@ -27,13 +27,72 @@ criteria. See [bench session 1](../../docs/bench_session_1.md),
 | `full_bus` | List the IDs that answered PING, record whether SYNC_READ returned six sane responses, and enter the checksum error count. |
 | `power` | Use `"bench_psu"` or `"buck_chain"` for the source. Record the no-load setpoint at A (source terminals) and no-load voltage at B (last servo connector). The current-limit settings and constant-current observation apply to the bench PSU. Leave those fields null where inapplicable and explain in the power notes. |
 | `power` (load) | Record actual duration and joint names in `load_axes`, minimum B voltage, responding PING IDs before and after, whether any servo reset, lost PING response count, whether the voltage error bit was seen in the post-test read, and whether the PSU entered constant-current mode. Record the A voltages at start and end for drift, and whether the post-load heat check found all connectors and cables clear. |
-| `step_3` | Step 3 is optional and report-only because the bench session document defines no pass line for it. Record whether it ran, the exit code, total wall time, a file with full stdout, joint names from each arrival timeout, and settling observations. The timeout list starts empty. When skipped, set `run` to false and leave the other fields at their defaults. |
+| `step_3` | Step 3 is optional and report-only because the bench session document defines no pass line for it. Record whether it ran, the exit code, total wall time, a file with full stdout when the command completes (see below for interruptions), joint names from each arrival timeout, and settling observations. The timeout list starts empty. When skipped, set `run` to false and leave the other fields at their defaults. |
 | `stop_conditions` | Record whether a servo became hot to the touch, the PSU limited current with no load commanded, a voltage error appeared outside the load gate, or a servo stopped answering after an ID write. Describe what happened in the section notes. |
 | `attachments` and top-level `notes` | Reference photos of the phase A record and labelled chain layout, and add any session-wide context. |
 
 For each PING ID list, include only IDs that responded to the check. Use
 `[]` if the check was performed and none responded. Use joint names from
 the servo entries for the load axes and arrival timeouts.
+
+## Recording notes
+
+### Step 3 not run or interrupted
+
+- **Not run** (the command was never started): set `step_3.run` to `false`,
+  leave the other `step_3` fields at their defaults, and put any reason in the
+  top-level `notes`.
+- **Interrupted** (started, then stopped): set `step_3.run` to `true` and write
+  where and why it stopped in `step_3.settling_notes`. Save all stdout captured
+  before the interruption and reference that file in `step_3.stdout_file`.
+  Leave `stdout_file`, `exit_code`, or `wall_time_s` null if the corresponding
+  output or value was not captured. If a
+  [stop condition](../../docs/bench_session_1.md#stop-conditions-any-step)
+  caused the stop, record that under `stop_conditions` too.
+
+### Transcribing a photo of the paper table
+
+The [paper table](../../docs/bench_session_1.md#step-1-per-servo-loop-six-times-1)
+has the columns ID, Joint, Marking C001, Direction (+20 deg), and Notes.
+Marking C001, Direction, and Notes go to `c001_7_4v_marking`,
+`plus_20_deg_direction`, and `notes` of the matching servo entry.
+
+- Copy what the photo shows. Do not fill a gap from memory, from neighbouring
+  rows, or from the expected value.
+- If Marking C001 or Direction cannot be read, leave its typed JSON field
+  `null` and describe the unreadable cell in the servo's `notes`, for example
+  `Direction [unreadable]`. Put ambiguous marks or uncertainty annotations
+  in the string `notes` field, for example `Notes [0/O?]`. Mark an empty
+  cell `[blank on paper]` so it is distinct from an unreadable one.
+- If the photo does not establish the row's ID or Joint, do not guess either
+  value or assign the row to a servo entry. Describe the unidentified row
+  in the top-level `notes`.
+- Keep the photo and enter its filename in `attachments.phase_a_photo_file`.
+
+### Cables and tape after the load test
+
+The recording, hand heat check, and current-limit restore below apply after
+normal completion of the load test. If the test is stopped or interrupted,
+follow the [stop procedure](../../docs/bench_session_1.md#stop-conditions-any-step)
+first, with power cutoff taking priority.
+
+Record what is visible in `power.notes`, before touching the chain if
+possible:
+
+- cable slack or a shift from where it was taped, with its location;
+- cable twist, kink, or rubbing contact;
+- tape lifting at an edge or over an area.
+
+Say whether each was seen, not seen, or not checked. Do not pull the cables, or
+peel or press the tape, to find out how far it has come loose.
+
+Then do the hand heat check
+([power check](../../docs/power_check.md#pre-registered-pass-criteria),
+criterion 4) and record it in `heat_check_clear`. Set the bench PSU current
+limit back to about 1 A, as in
+[P2 of the assembly runbook](../../docs/assembly_runbook.md#p2-74-v-rail-gates-30-min).
+`current_limit_a` keeps the load-test setting; note the restore in
+`power.notes`.
 
 ## Guided recording (Japanese CLI)
 
