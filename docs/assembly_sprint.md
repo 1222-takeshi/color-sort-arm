@@ -10,6 +10,12 @@ safety gates in [so101_print_checklist.md](so101_print_checklist.md),
 [calibration_first_motion.md](calibration_first_motion.md), and
 [esp32cam_acceptance.md](esp32cam_acceptance.md).
 
+Use the [assembly day runbook](assembly_runbook.md) for the timed checklist
+once the frame is printed and the servos are on hand. If using the guided
+recorders, see the
+[combined pre-check dry run](../tools/session_records/README.md#combined-pre-check-dry-run)
+to check recording readiness before connecting hardware.
+
 Unknown screw lengths, torque ratings, or unmeasured quantities are marked
 **check-on-site** rather than assumed.
 
@@ -35,7 +41,8 @@ Payment for the STS3215 parts is postponed to 2027, so the following are **not o
 
 - **Can proceed now**: printer calibration, FlashPrint slicing, ESP32-CAM
   caliper check, Print Pack 1 (case + holder) and pan-tilt mount printing,
-  pan-tilt + ESP32-CAM assembly and bench checks (`esp32cam_acceptance.md` A–D),
+  pan-tilt + ESP32-CAM assembly and bench checks
+  ([ESP32-CAM acceptance](esp32cam_acceptance.md) A–D),
   and exploratory SO-101 frame prints / dimensional checks (with owner print
   approval).
 - **Blocked until servos & adapter arrive**: physical servo pocket fit gate on

@@ -124,6 +124,10 @@ absolute tick delta for reference. Step 3 is report-only.
 
 ## Combined pre-check dry run
 
+Use the [assembly sprint guide](../../docs/assembly_sprint.md) to plan bring-up
+and the [assembly day runbook](../../docs/assembly_runbook.md) for the timed
+checklist. Follow their hardware checks and sign-off steps during bring-up.
+
 To run the pre-checks of all three guided recorders (`bench`, `esp32cam`,
 `calibration`) in order in dry/preparation mode and print one consolidated
 `READY` / `NOT READY` summary without connecting to hardware, sending motion,
