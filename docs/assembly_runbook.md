@@ -14,6 +14,9 @@ All steps are **`[adult-only]`** except R4, which is **`[child-ok]`**
 
 ## Before the day (do not start without these)
 
+- [ ] If using the guided recorders, review the
+      [combined pre-check dry run](../tools/session_records/README.md#combined-pre-check-dry-run)
+      to check recording readiness before connecting hardware.
 - [ ] Frame: the 10 follower parts of
       [assembly_sprint.md](assembly_sprint.md#2-print-list--flashprint-settings)
       Section 2A are printed and cleaned.
